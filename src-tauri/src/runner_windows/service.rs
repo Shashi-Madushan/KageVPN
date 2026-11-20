@@ -29,7 +29,7 @@ use crate::winservice::{self, Reply, Request, PIPE_NAME, SERVICE_NAME};
 define_windows_service!(ffi_service_main, service_main);
 
 /// The sing-box run, if there is one. Dropping the job kills the process.
-static RUN: Mutex<Option<(Child, Job)>> = Mutex::new(None);
+static RUN: Mutex<Option<(Child, Option<Job>)>> = Mutex::new(None);
 
 /// Where the service keeps its files: `%ProgramData%\Kage`.
 pub fn install_dir() -> PathBuf {

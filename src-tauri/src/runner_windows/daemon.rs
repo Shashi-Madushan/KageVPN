@@ -93,9 +93,16 @@ fn user_sid() -> Result<String> {
 
 /// Runs `script` as administrator and waits. Declining the Windows prompt is `Cancelled`.
 async fn run_elevated(script: &str, cancel: Option<&AtomicBool>) -> Result<()> {
+    let log_path = std::env::temp_dir().join(format!("kage-install-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log_path);
+    let wrapper = format!(
+        "$ErrorActionPreference = 'Continue'; Start-Transcript -Path {} -Force | Out-Null; try {{ {} }} catch {{ Write-Output \"ERROR: $($_.Exception.Message)\"; exit 1 }} finally {{ Stop-Transcript | Out-Null }}",
+        ps_quote(&log_path.to_string_lossy()),
+        script
+    );
     let launcher = format!(
         "$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','{}'; exit $p.ExitCode",
-        winservice::encode_script(script)
+        winservice::encode_script(&wrapper)
     );
     let mut child = Command::new("powershell.exe")
         .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &launcher])
@@ -107,22 +114,30 @@ async fn run_elevated(script: &str, cancel: Option<&AtomicBool>) -> Result<()> {
     loop {
         if let Some(status) = child.try_wait()? {
             if status.success() {
+                let _ = std::fs::remove_file(&log_path);
                 return Ok(());
             }
-            let mut text = String::new();
-            if let Some(mut err) = child.stderr.take() {
-                let _ = std::io::Read::read_to_string(&mut err, &mut text);
-            }
-            return Err(if text.to_lowercase().contains("canceled") || text.to_lowercase().contains("cancelled") {
+            let detail = std::fs::read_to_string(&log_path).unwrap_or_default();
+            let last_error = detail.lines().rev().find(|line| line.starts_with("ERROR:"))
+                .map(|line| line.trim_start_matches("ERROR: ").to_string())
+                .or_else(|| detail.lines().last().map(str::to_string))
+                .unwrap_or_else(|| "(no output)".into());
+            let _ = std::fs::remove_file(&log_path);
+            return Err(if last_error.to_lowercase().contains("canceled") || last_error.to_lowercase().contains("cancelled") {
                 AppError::Cancelled
             } else {
-                AppError::Launch(format!("installing the Kage helper service failed ({status})"))
+                AppError::Launch(format!("installing the Kage helper service failed ({status}): {last_error}"))
             });
         }
+
         if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
             let _ = child.kill();
             return Err(AppError::Cancelled);
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+}
+
+fn ps_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
 }

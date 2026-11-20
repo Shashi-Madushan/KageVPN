@@ -295,8 +295,18 @@ fn available_rule_sets(routing: &RoutingSettings, dir: &Path) -> Vec<(String, Pa
 fn rule_set_definitions(available: &[(String, PathBuf)]) -> Vec<Value> {
     available
         .iter()
-        .map(|(tag, path)| json!({ "type": "local", "tag": tag, "format": "binary", "path": path }))
+        .map(|(tag, path)| json!({ "type": "local", "tag": tag, "format": "binary", "path": rule_set_path(path) }))
         .collect()
+}
+
+#[cfg(windows)]
+fn rule_set_path(path: &Path) -> String {
+    path.to_string_lossy().replace('/', r"\")
+}
+
+#[cfg(not(windows))]
+fn rule_set_path(path: &Path) -> &Path {
+    path
 }
 
 const FAKE_IP_V4: &str = "198.18.0.0/15";

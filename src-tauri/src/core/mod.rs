@@ -270,6 +270,10 @@ fn windows_locations(binary: &str) -> Vec<PathBuf> {
     .into_iter()
     .flatten()
     .collect();
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|path| path.parent().map(Path::to_path_buf)) {
+        folders.insert(0, exe_dir.join("bin"));
+        folders.insert(1, exe_dir);
+    }
     // An unpacked release zip: Downloads\sing-box-<version>-windows-amd64\, newest name first.
     if let Some(downloads) = under("USERPROFILE", "Downloads") {
         let mut unpacked: Vec<PathBuf> = fs::read_dir(downloads)

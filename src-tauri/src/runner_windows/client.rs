@@ -4,6 +4,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::error::{AppError, Result};
@@ -19,8 +20,8 @@ pub fn is_connected() -> bool {
 }
 
 /// Sends the configuration to the service and returns the pid of the sing-box it started.
-pub fn start(config: serde_json::Value) -> Result<u32> {
-    let mut pipe = connect()?;
+pub fn start(config: serde_json::Value, cancel: &AtomicBool) -> Result<u32> {
+    let mut pipe = connect(cancel)?;
     let reply = ask(&mut pipe, &Request::Start { config })?;
     let pid = reply.pid.ok_or_else(|| AppError::Launch("the helper did not report sing-box's pid".into()))?;
     *PIPE.lock().unwrap() = Some(pipe);
@@ -35,9 +36,12 @@ pub fn stop() {
 }
 
 /// The service may still be starting, so the pipe is retried for a few seconds.
-fn connect() -> Result<File> {
+fn connect(cancel: &AtomicBool) -> Result<File> {
     let started = Instant::now();
     loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(AppError::Cancelled);
+        }
         match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
             Ok(pipe) => return Ok(pipe),
             Err(error) if started.elapsed() < CONNECT_WAIT => {

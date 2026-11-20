@@ -14,16 +14,15 @@ use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, STILL_ACTIVE};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
-use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 use crate::applog;
 use crate::config::Mode;
@@ -48,6 +47,8 @@ impl Drop for Job {
 }
 
 static JOB: Mutex<Option<Job>> = Mutex::new(None);
+static CHILD: Mutex<Option<Child>> = Mutex::new(None);
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Nothing to forget: Windows has no once-per-launch service repairs yet.
 pub fn forget_repair_attempts() {}
@@ -61,12 +62,24 @@ pub async fn start(paths: &AppPaths, binary: &Path, mode: Mode, _kill_switch_ips
 
 /// TUN: make sure the helper service is installed and up to date, then hand it the configuration.
 async fn start_tun(paths: &AppPaths, binary: &Path, cancel: &AtomicBool) -> Result<u32> {
+    STOP_REQUESTED.store(false, Ordering::SeqCst);
     if !daemon::installed() || !daemon::binary_current(binary) {
         daemon::install(paths, binary, Some(cancel)).await?;
     }
+    if cancel.load(Ordering::SeqCst) || STOP_REQUESTED.load(Ordering::SeqCst) {
+        return Err(AppError::Cancelled);
+    }
     daemon::ensure_running()?;
+    if cancel.load(Ordering::SeqCst) || STOP_REQUESTED.load(Ordering::SeqCst) {
+        return Err(AppError::Cancelled);
+    }
     let config = serde_json::from_slice(&std::fs::read(paths.config_file())?).map_err(|e| AppError::Launch(format!("unreadable configuration: {e}")))?;
-    client::start(config)
+    let pid = client::start(config, cancel)?;
+    if STOP_REQUESTED.load(Ordering::SeqCst) {
+        client::stop();
+        return Err(AppError::Cancelled);
+    }
+    Ok(pid)
 }
 
 fn start_plain(paths: &AppPaths, binary: &Path) -> Result<u32> {
@@ -79,27 +92,30 @@ fn start_plain(paths: &AppPaths, binary: &Path) -> Result<u32> {
     let child = Command::new(binary)
         .args(["run", "-c"])
         .arg(paths.config_file())
+        .current_dir(paths.data_dir())
         .stdin(Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()?;
     let pid = child.id();
-    *JOB.lock().unwrap() = Some(job_for(&child)?);
+    *JOB.lock().unwrap() = job_for(&child)?;
+    *CHILD.lock().unwrap() = Some(child);
     let (stop, errlog, restore) = (paths.stop_file(), errlog.clone(), paths.clone());
-    std::thread::spawn(move || watch(child, &stop, &errlog, &restore));
+    std::thread::spawn(move || watch(&stop, &errlog, &restore));
     Ok(pid)
 }
 
 /// A job that kills its processes when its last handle closes, with `child` in it.
-fn job_for(child: &Child) -> Result<Job> {
+fn job_for(child: &Child) -> Result<Option<Job>> {
     use std::os::windows::io::AsRawHandle;
     // SAFETY: plain Win32 calls on a job handle this function owns and the child's live process
     // handle; the limit struct is zeroed and then filled in before it is passed by pointer.
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {
-            return Err(AppError::Launch("could not create a job object for sing-box".into()));
+            applog::warn("could not create a job object for sing-box; crash cleanup is best-effort");
+            return Ok(None);
         }
         let job = Job(job);
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -108,21 +124,28 @@ fn job_for(child: &Child) -> Result<Job> {
         if SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(), size) == 0
             || AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) == 0
         {
-            return Err(AppError::Launch("could not tie sing-box to the app".into()));
+            // SAFETY: reads the calling thread's last error code.
+            let code = windows_sys::Win32::Foundation::GetLastError();
+            applog::warn(format!("could not tie sing-box to the app's job object (error {code}); continuing without it"));
+            return Ok(None);
         }
-        Ok(job)
+        Ok(Some(job))
     }
 }
 
 /// Waits for the run to end, by the stop file or by sing-box exiting, and tidies up after it.
-fn watch(mut child: Child, stop: &Path, errlog: &Path, paths: &AppPaths) {
+fn watch(stop: &Path, errlog: &Path, paths: &AppPaths) {
     let status = loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            break Some(status);
+        {
+            let mut guard = CHILD.lock().unwrap();
+            let Some(child) = guard.as_mut() else { break None };
+            if let Ok(Some(status)) = child.try_wait() {
+                guard.take();
+                break Some(status);
+            }
         }
         if stop.exists() {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_child();
             break None;
         }
         std::thread::sleep(POLL);
@@ -143,12 +166,22 @@ fn watch(mut child: Child, stop: &Path, errlog: &Path, paths: &AppPaths) {
 }
 
 pub fn request_stop(paths: &AppPaths) -> Result<()> {
+    STOP_REQUESTED.store(true, Ordering::SeqCst);
     if client::is_connected() {
         client::stop();
         return Ok(());
     }
+    kill_child();
     std::fs::write(paths.stop_file(), b"")?;
     Ok(())
+}
+
+fn kill_child() {
+    if let Some(mut child) = CHILD.lock().unwrap().take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    JOB.lock().unwrap().take();
 }
 
 /// There is no kill-switch block to keep on Windows yet, so this is a plain stop.
@@ -165,17 +198,18 @@ pub fn signal_block(_paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
-pub fn is_alive(pid: u32) -> bool {
-    // SAFETY: the handle is checked and closed; GetExitCodeProcess only writes `code`.
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return false;
-        }
-        let mut code = 0u32;
-        let ok = GetExitCodeProcess(handle, &mut code) != 0;
-        CloseHandle(handle);
-        ok && code == STILL_ACTIVE as u32
+pub fn is_alive(_pid: u32) -> bool {
+    let mut guard = CHILD.lock().unwrap();
+    match guard.as_mut() {
+        Some(child) => match child.try_wait() {
+            Ok(None) => true,
+            _ => {
+                guard.take();
+                JOB.lock().unwrap().take();
+                false
+            }
+        },
+        None => client::is_connected(),
     }
 }
 

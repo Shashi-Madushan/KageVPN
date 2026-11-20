@@ -626,3 +626,11 @@ keep the network exteion part for later"
 **Context**: CONSTRUCTION - W6/W7 code complete, Build and Test pending on a Windows device
 
 ---
+
+## Round 5 phase 3: Windows remediation
+**Timestamp**: 2026-11-19T20:03:24+05:30
+**User Input**: "use this and can you add the fixes"
+**AI Response**: Implemented the Windows runner fixes from KageVPN-windows-fix-plan.md: tolerant Job Object setup, explicit engine working directories, app-install engine lookup, held child handles with immediate stop and cancellation-safe TUN setup, cancellable named-pipe connection, elevated PowerShell transcript errors, and Windows-style absolute rule-set paths. Verified focused Rust tests and the x86_64-pc-windows-gnu library check.
+**Context**: CONSTRUCTION - W8 Code Generation and Build and Test
+
+---
