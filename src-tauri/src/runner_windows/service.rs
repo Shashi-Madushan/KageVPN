@@ -80,10 +80,14 @@ fn service_main(_args: Vec<OsString>) {
     });
     let Ok(handler) = handler else { return };
     let _ = STATUS_HANDLE.set(handler);
-    report_status(&handler, ServiceState::Running, 0);
+    if let Some(h) = STATUS_HANDLE.get() {
+        report_status(h, ServiceState::Running, 0);
+    }
     let _ = serve_forever();
     stop_run();
-    report_status(&handler, ServiceState::Stopped, 1);
+    if let Some(h) = STATUS_HANDLE.get() {
+        report_status(h, ServiceState::Stopped, 1);
+    }
 }
 
 fn user_sid() -> Option<String> {
