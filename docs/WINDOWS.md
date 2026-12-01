@@ -46,8 +46,12 @@ npm run tauri dev
 To build the installer, the same way a release is built but unsigned:
 
 ```powershell
-npm run tauri build -- --bundles nsis --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'
+npm run build:windows
 ```
+
+That runs `tauri build --bundles nsis` with the unsigned config (`src-tauri/tauri.unsigned.conf.json`). `npm run build:mac` does the same for macOS, and `npm run build:all` builds whichever one this machine can (Tauri cannot make a Windows installer on a Mac or the reverse).
+
+> **Build the installer with `tauri build`, never with `cargo build --release`.** Only `tauri build` embeds the interface in the app. A plain cargo build (for example a cross-compiled `kage-vpn.exe`) still points at the dev server, and the window opens to "localhost refused to connect". If you must use cargo, add `--features custom-protocol`.
 
 The installer is `src-tauri\target\release\bundle\nsis\Kage_<version>_x64-setup.exe`. It installs for the current user, so it needs no administrator rights. SmartScreen will warn, because the app is not code-signed: choose *More info* and then *Run anyway*.
 
