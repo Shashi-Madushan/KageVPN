@@ -5,11 +5,15 @@
 # `npm run release` (see docs/RELEASING.md).
 name: Build
 
+# Runs for pull requests into main and for what lands on main, not for every branch.
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
 
 permissions:
   contents: read
