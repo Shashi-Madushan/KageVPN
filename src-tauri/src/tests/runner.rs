@@ -814,6 +814,9 @@ mod helper {
         wait_for("a run", || child_pid(&dir).is_some());
         fs::write(dir.join("block"), "").unwrap();
         wait_for("the block", || blocked(&log));
+        // The helper engages pfctl first and writes the marker a moment later, so the log alone
+        // does not mean the marker is there yet. Wait for it to stop being a link.
+        wait_for("the marker", || fs::symlink_metadata(dir.join("blocked")).is_ok_and(|m| !m.file_type().is_symlink()));
 
         assert_eq!(fs::read_to_string(&victim).unwrap(), "precious", "nothing was written through a link");
         assert!(!fs::symlink_metadata(dir.join("blocked")).unwrap().file_type().is_symlink(), "the link was replaced by the marker itself");

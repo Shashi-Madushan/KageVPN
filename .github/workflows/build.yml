@@ -1,0 +1,86 @@
+# Builds the unsigned macOS and Windows apps with `tauri build` and uploads them as workflow
+# artifacts. Nothing here needs a certificate or a secret: the unsigned config
+# (src-tauri/tauri.unsigned.conf.json) turns off updater artifacts, which are the only part of the
+# build that asks for a signing key. Signed, updater-ready releases are cut locally with
+# `npm run release` (see docs/RELEASING.md).
+name: Build
+
+# Runs for pull requests into main and for what lands on main, not for every branch.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (universal)
+            os: macos-latest
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin --bundles app,dmg
+            artifact: kage-macos-universal
+            artifact-glob: |
+              src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          - name: Windows (x64)
+            os: windows-latest
+            rust-targets: ''
+            args: --bundles nsis
+            artifact: kage-windows-x64
+            artifact-glob: |
+              src-tauri/target/release/bundle/nsis/*.exe
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: rust-build-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-build-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `tauri build` runs the interface build itself (beforeBuildCommand) and embeds it, so the
+      # app does not point at the dev server the way a plain `cargo build --release` does.
+      - name: Build the app (unsigned)
+        run: npx tauri build ${{ matrix.args }} --config src-tauri/tauri.unsigned.conf.json
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact-glob }}
+          if-no-files-found: error

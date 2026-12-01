@@ -137,7 +137,12 @@ pub fn build(input: &ConfigInput) -> Result<Value> {
         // server that may not reach it (sites half-load). On a network with native IPv6 that
         // traffic skips the VPN, which is the cost of the switch being off.
         let address = if input.routing.ipv6 { json!([TUN_ADDRESS_V4, TUN_ADDRESS_V6]) } else { json!([TUN_ADDRESS_V4]) };
-        inbounds.push(json!({ "type": "tun", "tag": "tun-in", "address": address, "auto_route": true }));
+        let mut tun = json!({ "type": "tun", "tag": "tun-in", "address": address, "auto_route": true });
+        if cfg!(windows) {
+            // Blocks traffic outside the tunnel while sing-box runs; it is the leak guard until the Windows kill switch exists.
+            tun["strict_route"] = json!(true);
+        }
+        inbounds.push(tun);
     }
 
     // Lists are local files, so a missing one is left out rather than failing the connection.
@@ -290,8 +295,18 @@ fn available_rule_sets(routing: &RoutingSettings, dir: &Path) -> Vec<(String, Pa
 fn rule_set_definitions(available: &[(String, PathBuf)]) -> Vec<Value> {
     available
         .iter()
-        .map(|(tag, path)| json!({ "type": "local", "tag": tag, "format": "binary", "path": path }))
+        .map(|(tag, path)| json!({ "type": "local", "tag": tag, "format": "binary", "path": rule_set_path(path) }))
         .collect()
+}
+
+#[cfg(windows)]
+fn rule_set_path(path: &Path) -> String {
+    path.to_string_lossy().replace('/', r"\")
+}
+
+#[cfg(not(windows))]
+fn rule_set_path(path: &Path) -> &Path {
+    path
 }
 
 const FAKE_IP_V4: &str = "198.18.0.0/15";
