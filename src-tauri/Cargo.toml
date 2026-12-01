@@ -43,7 +43,6 @@ tauri-plugin-clipboard-manager = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-plist = "1"
 serde_yaml_ng = "0.10"
 tauri-plugin-updater = "2"
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
@@ -75,6 +74,7 @@ windows-sys = { version = "0.61", features = [
 libc = "0.2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
+plist = "1"
 
 [profile.release]
 codegen-units = 1

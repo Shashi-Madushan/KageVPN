@@ -19,6 +19,7 @@ pub fn adopt_legacy_dir(new_dir: &Path, legacy_dirs: &[PathBuf]) -> io::Result<b
 }
 
 /// Where the root helper keeps what only root may change; created by the helper itself.
+#[cfg(not(windows))]
 pub const ROOT_RUN_DIR: &str = "/var/run/com.apzur.kage";
 const STDERR_LOG: &str = "sing-box.stderr.log";
 

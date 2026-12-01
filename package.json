@@ -3,8 +3,13 @@
   "version": "0.3.0",
   "description": "Kage VPN, a macOS menu bar manager for sing-box",
   "homepage": "https://shashi-madushan.github.io/KageVPN/",
-  "repository": { "type": "git", "url": "https://github.com/Shashi-Madushan/KageVPN.git" },
-  "bugs": { "url": "https://github.com/Shashi-Madushan/KageVPN/issues" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Shashi-Madushan/KageVPN.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Shashi-Madushan/KageVPN/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite dev",
@@ -27,8 +32,6 @@
   "dependencies": {
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-clipboard-manager": "^2.4.1",
-    "@tauri-apps/plugin-deep-link": "^2.6.1",
-    "@tauri-apps/plugin-opener": "^2",
     "jsqr": "^1.4.0"
   },
   "overrides": {
