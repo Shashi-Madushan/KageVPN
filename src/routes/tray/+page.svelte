@@ -187,6 +187,9 @@
 	:global(body) {
 		background: transparent;
 	}
+	:global(:root[data-os='windows'] body) {
+		background: var(--win-bg);
+	}
 	.popover {
 		position: relative;
 		display: flex;
@@ -200,6 +203,12 @@
 		border-radius: 12px;
 		overflow: hidden;
 		box-sizing: border-box;
+	}
+	:global(:root[data-os='windows']) .popover {
+		border-radius: 0;
+		background: var(--surface-strong);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
 	}
 	.icon-btn {
 		width: 28px;

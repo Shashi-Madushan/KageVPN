@@ -23,7 +23,7 @@
 	let rates = $state<Record<string, Tally>>({});
 
 	/** "Google Chrome Helper (Renderer)" belongs to "Google Chrome". */
-	const appName = (process: string) => process.replace(/\s+Helper.*$/, '').trim() || 'Unknown app';
+	const appName = (process: string) => process.replace(/\.exe$/i, '').replace(/\s+Helper.*$/, '').trim() || 'Unknown app';
 
 	/** Turns the change since the last poll into per-app rates and running totals. */
 	function tally(list: LiveConnection[]) {

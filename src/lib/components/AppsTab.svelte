@@ -31,7 +31,7 @@
 	let usage = $state<Map<string, number> | null>(null);
 
 	/** "Slack Helper (Renderer)" belongs to "Slack"; the Connections page groups the same way. */
-	const appName = (process: string) => process.replace(/\s+Helper.*$/, '').trim().toLowerCase();
+	const appName = (process: string) => process.replace(/\.exe$/i, '').replace(/\s+Helper.*$/, '').trim().toLowerCase();
 
 	onMount(async () => {
 		apps = await installedApps();

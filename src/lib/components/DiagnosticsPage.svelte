@@ -215,7 +215,7 @@
 <ConfirmDialog
 	open={repairAsk}
 	title="Repair the VPN service?"
-	message="This installs the VPN service again and clears leftovers of an interrupted connection. macOS asks for your password once. Your servers and settings are not touched."
+	message="This installs the VPN service again and clears leftovers of an interrupted connection. {platform.isWindows ? 'Windows asks for administrator permission once.' : 'macOS asks for your password once.'} Your servers and settings are not touched."
 	confirmLabel="Repair"
 	onconfirm={repair}
 	onclose={() => (repairAsk = false)}

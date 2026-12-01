@@ -136,7 +136,7 @@
 		<div class="banner card danger">
 			<div class="banner-text">
 				<strong>{core.failure ? 'Engine download failed' : 'The VPN engine is not installed'}</strong>
-				<small>{core.failure ?? 'Download {core.coreName} once and connections can start. It is verified before it is used.'}</small>
+				<small>{core.failure ?? `Download ${core.coreName} once and connections can start. It is verified before it is used.`}</small>
 			</div>
 			<button class="primary" onclick={() => (core.promptInstall = true)}>{core.failure ? 'Try again' : 'Download engine'}</button>
 		</div>

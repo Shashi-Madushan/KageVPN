@@ -100,6 +100,11 @@
 
 :root[data-os='windows'] body {
 	background: var(--win-bg);
+	font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-os='windows'] .mono {
+	font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
 }
 
 * {

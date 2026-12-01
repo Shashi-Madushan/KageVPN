@@ -24,7 +24,7 @@
 		{ id: 'welcome', title: `Welcome to ${app.info.name}`, text: `A simple way to run a private, encrypted connection on your ${platform.device}. Meet the Kage mascot: it is your connect button and your status light. Three quick steps get you set up.` },
 		{ id: 'engine', title: 'Get the engine', text: 'The engine is the program that carries your traffic. It is downloaded once from its official release page and checked before use.' },
 		{ id: 'add', title: 'Add a server', text: 'Your VPN provider gives you a server link (vless://, vmess://, trojan://, ss://, hysteria://, hysteria2://, tuic://, ssh:// or wireguard://, or a WireGuard .conf file) or a subscription URL. Paste it here and the app saves and keeps it for you.' },
-		{ id: 'mode', title: 'Choose how to connect', text: 'Full system sends every app through the VPN and asks for your password once to set it up. Proxy only protects just the apps you point at the local proxy. You can change this later.' },
+		{ id: 'mode', title: 'Choose how to connect', text: `Full system sends every app through the VPN and asks for ${platform.isWindows ? 'administrator permission' : 'your password'} once to set it up. Proxy only protects just the apps you point at the local proxy. You can change this later.` },
 		{ id: 'tap', title: 'Tap the mascot to connect', text: 'Pick a server, then tap the mascot to start the VPN. Tap it again any time to disconnect. A sleeping mascot means you are not connected; a smiling one means you are protected.' },
 		{ id: 'face', title: 'Read the mascot’s face', text: 'The mascot shows what is happening. “Protected” appears only after a real request has gone through the tunnel. If it looks worried, you are connected but no internet is getting through. Open Home to see why and use the one-click fix.' },
 		{ id: 'tray', title: 'Always within reach', text: `Click the ${platform.trayName} icon to open the popover. Tap the mascot there too, check your latency, switch mode and watch live traffic, without opening the window.` },
@@ -55,8 +55,18 @@
 		if (!addError) pasted = '';
 	}
 
-	const FALLBACK_APPS: InstalledApp[] = ['Safari', 'Mail', 'Notes'].map((name) => ({ name, path: `/Applications/${name}.app`, bundleId: null }));
-	const PREFERRED = ['Safari', 'Mail', 'Notes', 'Messages', 'Calendar', 'Maps', 'Music', 'Photos'];
+	const FALLBACK_APPS: InstalledApp[] = $derived(
+		(platform.isWindows ? ['Microsoft Edge', 'Google Chrome', 'Slack'] : ['Safari', 'Mail', 'Notes']).map((name) => ({
+			name,
+			path: platform.isWindows ? `C:\\Program Files\\${name}` : `/Applications/${name}.app`,
+			bundleId: null
+		}))
+	);
+	const PREFERRED = $derived(
+		platform.isWindows
+			? ['Microsoft Edge', 'Google Chrome', 'Mozilla Firefox', 'Slack', 'Discord', 'Visual Studio Code', 'Spotify', 'Telegram']
+			: ['Safari', 'Mail', 'Notes', 'Messages', 'Calendar', 'Maps', 'Music', 'Photos']
+	);
 	let sample = $state<InstalledApp[]>([]);
 	const demoApps = $derived(sample.length === 3 ? sample : FALLBACK_APPS);
 
@@ -176,7 +186,7 @@
 						<div class="d-tray">
 							<div class="d-menubar">
 								<span class="mb-icon"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8" /><path d="M6.6 6.6a8 8 0 1 0 10.8 0" /></svg></span>
-								<span class="mb-speed mono"><i>↑ 178K</i><i>↓ 2.3M</i></span>
+								{#if platform.info.speedInTray}<span class="mb-speed mono"><i>↑ 178K</i><i>↓ 2.3M</i></span>{/if}
 							</div>
 							<div class="d-tray-card">
 								<Mascot mood="happy" size={64} />
@@ -191,7 +201,7 @@
 							<strong class="d-big">37 GB <small>this month</small></strong>
 							<div class="d-bar"><i style="width: 84%"></i></div>
 							<div class="d-apps">
-								<div><span>Safari</span><i style="width: 90%"></i><b>5.4 GB</b></div>
+								<div><span>{platform.isMac ? 'Safari' : 'Edge'}</span><i style="width: 90%"></i><b>5.4 GB</b></div>
 								<div><span>Slack</span><i style="width: 46%"></i><b>2.5 GB</b></div>
 								<div><span>Spotify</span><i style="width: 30%"></i><b>1.6 GB</b></div>
 							</div>
