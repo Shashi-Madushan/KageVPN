@@ -1,9 +1,3 @@
-//! `kagevpn://` links. Any web page can open one, and a browser may remember "always allow" for the
-//! scheme, so a link must never be able to do something the person would not want without being
-//! asked. Turning the VPN on is harmless. Turning it off exposes the traffic, so it needs a yes in a
-//! dialog the page cannot click. Importing a server only fills the import box; the person still
-//! presses Import.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -17,8 +11,6 @@ use crate::{notify, reliability, tray};
 /// How long the question waits before it counts as "no".
 #[cfg(not(windows))]
 const ASK_SECONDS: u32 = 30;
-/// A link cannot start the same action again this soon. A page that fires links in a loop gets one
-/// answer, not a stack of dialogs or a flood of connection attempts.
 const COOL_DOWN: Duration = Duration::from_secs(5);
 /// The longest import text a link may hand to the import box.
 const MAX_IMPORT_CHARS: usize = 200_000;
@@ -103,7 +95,6 @@ pub fn handle(app: &AppHandle, raw: &str) {
         Action::Disconnect | Action::Toggle => {
             let connection = app.state::<AppState>().status.lock().unwrap().state;
             if !needs_confirmation(action, connection) {
-                // Toggle while disconnected is a connect.
                 tray::toggle_connection(&app);
                 return;
             }
@@ -127,8 +118,6 @@ pub fn handle(app: &AppHandle, raw: &str) {
     }
 }
 
-/// Asks in a system dialog whether the VPN may be turned off. One question at a time; no answer
-/// within `ASK_SECONDS` counts as no.
 async fn confirm_turning_off() -> bool {
     if ASKING.swap(true, Ordering::SeqCst) {
         return false;

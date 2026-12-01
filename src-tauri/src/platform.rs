@@ -1,5 +1,3 @@
-//! What this build can do on the OS it runs on, so the interface shows only what works here.
-
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -23,8 +21,6 @@ pub struct Platform {
 #[cfg(target_os = "macos")]
 pub const CURRENT: Platform = Platform { os: "macos", tun: true, kill_switch: true, root_service: true, system_proxy: true, app_nap: true, speed_in_tray: true };
 
-/// Windows: Proxy Only, the system proxy, and TUN through the helper service. The kill switch
-/// comes in phase 3; until then TUN uses sing-box's `strict_route`.
 #[cfg(windows)]
 pub const CURRENT: Platform = Platform { os: "windows", tun: true, kill_switch: false, root_service: true, system_proxy: true, app_nap: false, speed_in_tray: false };
 

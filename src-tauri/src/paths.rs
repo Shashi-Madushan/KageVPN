@@ -2,9 +2,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Moves the data folder an earlier bundle identifier used to `new_dir`, once, so renaming the
-/// app keeps saved servers, settings, usage history and downloaded cores. Does nothing if
-/// `new_dir` already has content or no legacy folder exists. Returns whether anything moved.
 pub fn adopt_legacy_dir(new_dir: &Path, legacy_dirs: &[PathBuf]) -> io::Result<bool> {
     let in_use = fs::read_dir(new_dir).map(|mut entries| entries.next().is_some()).unwrap_or(false);
     if in_use {
@@ -33,7 +30,6 @@ pub struct AppPaths {
 impl AppPaths {
     pub fn new(data_dir: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&data_dir)?;
-        // Everything in here (servers, keys, logs, the usage history) is for this account alone.
         crate::fsutil::restrict_dir(&data_dir);
         Ok(Self { data_dir })
     }
@@ -77,9 +73,6 @@ impl AppPaths {
         self.data_dir.join("sing-box.log")
     }
 
-    /// The active sing-box log: on Windows TUN mode the helper service writes to
-    /// `%ProgramData%\Kage\logs\sing-box.log`, while Proxy Only mode writes to `self.log_file()`.
-    /// When both exist, whichever was written most recently is the active run.
     pub fn active_log_file(&self) -> PathBuf {
         let own = self.log_file();
         #[cfg(windows)]
@@ -95,9 +88,6 @@ impl AppPaths {
         own
     }
 
-    /// sing-box's stderr and exit status, written by the supervisor or helper script. The root /
-    /// Windows helper keeps its copy in a folder only it manages, so when both exist the one
-    /// written last is the current one.
     pub fn stderr_log(&self) -> PathBuf {
         let own = self.data_dir.join(STDERR_LOG);
         #[cfg(windows)]
@@ -171,10 +161,7 @@ impl AppPaths {
         self.data_dir.join("supervisor.sh")
     }
 
-    /// The log file is created by the user so a root-owned sing-box can append to it
-    /// without leaving a file the app can no longer truncate.
     pub fn reset_runtime_files(&self) -> io::Result<()> {
-        // Keep the last run's log as `sing-box.log.prev`: it is the evidence when a run ended badly.
         let log = self.log_file();
         if fs::metadata(&log).map(|m| m.len() > 0).unwrap_or(false) {
             let _ = fs::rename(&log, log.with_extension("log.prev"));

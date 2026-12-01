@@ -42,7 +42,6 @@
 	}
 
 	onMount(() => {
-		// The popover opens first; data fills in afterwards so the open itself never stalls.
 		app.init().then(() => setTimeout(() => usage.loadToday(), 0));
 		const timer = setInterval(() => (now = Math.floor(Date.now() / 1000)), 1000);
 		
@@ -135,7 +134,6 @@
 				<Select grow value={serverValue} options={serverOptions} label="Server" placeholder="No servers" onchange={(choice) => app.chooseServer(choice)} />
 			{/snippet}
 			{#if app.connected || !app.locked}
-				<!-- While connected the server changes in place; only the mode needs a disconnect. -->
 				<div class="pick" title={app.connected ? 'Switch server without disconnecting' : undefined}>{@render serverPicker()}</div>
 			{/if}
 
@@ -242,7 +240,6 @@
 		display: grid;
 		gap: 10px;
 	}
-	/* The mascot leads, its state is the headline under it, and the latency pill closes the header. */
 	.hero {
 		display: flex;
 		flex-direction: column;
@@ -309,7 +306,6 @@
 		border-radius: 12px;
 		background: var(--surface);
 	}
-	/* Time on the left, exit IP on the right, split by a hairline. */
 	.info {
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr);
@@ -407,7 +403,6 @@
 		width: 100%;
 		height: 52px;
 	}
-	/* Sized by the row, not by the chart's own aspect ratio. */
 	.graph :global(svg) {
 		position: absolute;
 		inset: 0;

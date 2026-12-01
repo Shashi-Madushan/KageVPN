@@ -2,7 +2,6 @@
 	let { height = 14 }: { height?: number } = $props();
 </script>
 
-<!-- Redrawn as strokes so the letters follow the text colour in any theme. The dots keep the brand greens. -->
 <svg class="logo" viewBox="0 0 520 132" style:height="{height}px" role="img" aria-label="Apzur" fill="none">
 	<g stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
 		<path d="M14 112 L54 24 L94 112" />

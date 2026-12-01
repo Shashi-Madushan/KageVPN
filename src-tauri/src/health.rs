@@ -1,9 +1,3 @@
-//! Whether a connected tunnel actually carries traffic.
-//!
-//! sing-box opens its local port as soon as it starts, whether or not the server works, so
-//! "connected" alone proves nothing. After connecting, a staged probe checks the active node and
-//! then a real request through the tunnel, and says which stage failed and why.
-
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -65,9 +59,6 @@ pub enum Verdict {
     Down(Reason),
 }
 
-/// Decides what a probe round means. `node` is the delay of the active outbound measured by
-/// sing-box itself; `tunnel` is a request made through the local proxy; `log_error` is the most
-/// recent sing-box error line, used to tell an unreachable server from a rejecting one.
 pub fn classify(node: &Result<u64, String>, tunnel: &Result<u64, String>, log_error: Option<&str>) -> Verdict {
     if let Ok(latency_ms) = tunnel {
         return Verdict::Healthy { latency_ms: *latency_ms };
@@ -111,11 +102,6 @@ pub fn needs_tcp_check(protocol: &str) -> bool {
     crate::profile::ProtocolId::lookup(protocol).is_none_or(|id| !crate::profile::def(id).over_udp())
 }
 
-/// Cheap checks before sing-box starts, so an obviously unusable server fails in seconds with a
-/// plain explanation instead of connecting and then showing no internet.
-///
-/// `behind_block`: the kill switch is blocking DNS, so the server's remembered addresses are
-/// checked instead of looking its name up.
 pub async fn preflight(profile: &Profile, behind_block: bool) -> crate::error::Result<()> {
     if behind_block {
         let known = crate::allowlist::known(&profile.server);
@@ -158,11 +144,6 @@ pub fn recheck() {
     RECHECK.notify_one();
 }
 
-/// Watches one connection until it ends: first verifies it, then keeps checking cheaply.
-///
-/// A healthy tunnel costs one small request every `HEALTHY_EVERY`. Failures are re-checked
-/// quickly to confirm, then the full staged probe explains them; while down the pace backs off.
-/// With "restart when down" on, a tunnel that stays down is restarted.
 pub fn spawn_monitor(app: AppHandle, pid: u32) {
     tauri::async_runtime::spawn(async move {
         if !verify_first(&app, pid).await {
@@ -219,8 +200,6 @@ fn is_current(app: &AppHandle, pid: u32) -> bool {
     *app.state::<AppState>().pid.lock().unwrap() == Some(pid)
 }
 
-/// Checks a fresh connection until it proves healthy or the attempts run out.
-/// Returns false when the connection ended meanwhile.
 async fn verify_first(app: &AppHandle, pid: u32) -> bool {
     let mut verdict = Verdict::Down(Reason { cause: Cause::NoTraffic, message: String::new() });
     for attempt in 0..VERIFY_ATTEMPTS {

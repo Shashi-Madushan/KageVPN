@@ -1,8 +1,3 @@
-//! The parts of the Windows helper service that are plain logic: the pipe messages, the check the
-//! service makes on a configuration before it runs sing-box as SYSTEM, the pipe and service access
-//! descriptors, and the PowerShell the app runs (elevated, once) to install or remove the service.
-//! None of it touches Windows APIs, so it is tested on every OS.
-
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use serde::{Deserialize, Serialize};
@@ -45,8 +40,6 @@ pub fn parse_request(line: &str) -> Result<Request, String> {
     serde_json::from_str(line.trim()).map_err(|error| format!("unreadable request: {error}"))
 }
 
-/// Keys that would make SYSTEM read or write files of the caller's choosing, download a web UI, or
-/// load keys; the same list the macOS helper refuses.
 const FORBIDDEN_KEYS: [&str; 14] = [
     "external_ui",
     "external_ui_download_url",
@@ -64,8 +57,6 @@ const FORBIDDEN_KEYS: [&str; 14] = [
     "ntp",
 ];
 
-/// Checks a configuration before the service runs sing-box on it. It never changes the
-/// configuration, except that the caller's `log.output` is replaced by the service afterwards.
 pub fn validate_config(config: &Value) -> Result<(), String> {
     let object = config.as_object().ok_or("the configuration is not a JSON object")?;
     if config.to_string().len() > MAX_CONFIG_BYTES {
@@ -151,8 +142,6 @@ pub fn pipe_sddl(user_sid: &str) -> Option<String> {
     is_sid(user_sid).then(|| format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{user_sid})"))
 }
 
-/// The service's access list: Windows' default plus the installing user may start it and read its
-/// state, so connecting never needs an administrator prompt after the install.
 pub fn service_sddl(user_sid: &str) -> Option<String> {
     is_sid(user_sid).then(|| {
         format!("D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;RPLCRC;;;{user_sid})")
@@ -163,9 +152,6 @@ fn ps_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
-/// The script that installs or updates the service. It runs elevated, once. It copies the app and
-/// the engine into `%ProgramData%\Kage` (admin-writable only), checks the engine's hash after the
-/// copy, and registers the service.
 pub fn install_script(app_exe: &str, engine_exe: &str, engine_sha256: &str, user_sid: &str) -> Result<String, String> {
     if !is_sid(user_sid) {
         return Err("the user account could not be identified".into());
@@ -226,8 +212,6 @@ Remove-Item -LiteralPath $d -Recurse -Force
     )
 }
 
-/// `-EncodedCommand` text for a script: base64 of its UTF-16LE bytes. The script travels on the
-/// command line, so there is no file a user-level process could swap before it runs elevated.
 pub fn encode_script(script: &str) -> String {
     use base64::Engine;
     let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();

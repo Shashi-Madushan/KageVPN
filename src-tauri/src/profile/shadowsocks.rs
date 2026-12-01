@@ -128,9 +128,6 @@ const METHODS: &[&str] = &[
     "none",
 ];
 
-/// Accepts both link styles:
-/// - SIP002: `ss://BASE64(method:password)@host:port/?plugin=…#name` (or the userinfo unencoded)
-/// - legacy: `ss://BASE64(method:password@host:port)#name`
 fn parse(link: &str) -> Result<Profile> {
     let body = link.trim().get(5..).filter(|_| link.trim().get(..5).is_some_and(|s| s.eq_ignore_ascii_case("ss://")));
     let body = body.ok_or_else(|| invalid("not an ss:// link"))?;
@@ -161,7 +158,6 @@ fn parse(link: &str) -> Result<Profile> {
 fn to_link(profile: &Profile) -> String {
     let settings: ShadowsocksSettings = profile.settings_as().unwrap_or_default();
     let credentials = format!("{}:{}", settings.method, settings.password);
-    // 2022 ciphers use keys that are not safe to base64-wrap in every client, so write them plainly.
     let userinfo = if settings.method.starts_with("2022-") {
         common::encode_userinfo(&settings.method) + ":" + &common::encode_userinfo(&settings.password)
     } else {

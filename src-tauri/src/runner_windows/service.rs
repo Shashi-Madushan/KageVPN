@@ -1,8 +1,3 @@
-//! The Kage helper service (`kage-vpn.exe --service`), which runs sing-box as SYSTEM for TUN mode.
-//! It listens on one named pipe that only SYSTEM, Administrators and the installing user can open.
-//! The app sends the configuration; the service checks it, runs only its own copy of the engine
-//! from the admin-only `%ProgramData%\Kage` folder, and stops sing-box when the app disconnects.
-
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -136,7 +131,6 @@ fn create_pipe(sddl: &str) -> Result<File, String> {
         if handle == INVALID_HANDLE_VALUE {
             return Err("could not create the pipe".into());
         }
-        // A client that connected before this call is reported as an error that is really success.
         if ConnectNamedPipe(handle, std::ptr::null_mut()) == 0 && windows_sys::Win32::Foundation::GetLastError() != ERROR_PIPE_CONNECTED {
             drop(File::from_raw_handle(handle as RawHandle));
             return Err("could not wait for the app".into());
@@ -152,14 +146,12 @@ fn handle_client(pipe: File) {
     let mut line = String::new();
     loop {
         line.clear();
-        // Reading ends (0 bytes or an error) when the app quits or crashes.
         let read = (&mut reader).take(MAX_REQUEST_LINE + 1).read_line(&mut line);
         let Ok(n) = read else { break };
         if n == 0 {
             break;
         }
         let reply = if n as u64 > MAX_REQUEST_LINE {
-            // Drain any remaining bytes up to newline or disconnect by closing the session.
             let _ = serde_json::to_string(&Reply::fail("request is too large")).map(|mut text| {
                 text.push('\n');
                 let _ = writer.write_all(text.as_bytes());
@@ -253,7 +245,6 @@ fn start_run(config: &serde_json::Value) -> Result<u32, String> {
         .spawn()
         .map_err(|e| format!("could not start sing-box: {e}"))?;
     let job = job_for(&child).map_err(|e| e.to_string())?;
-    // A configuration sing-box rejects makes it exit at once; say so instead of reporting a pid.
     std::thread::sleep(Duration::from_secs(1));
     if let Ok(Some(status)) = child.try_wait() {
         return Err(format!("sing-box exited at once ({status}); see {}", stderr_log.display()));

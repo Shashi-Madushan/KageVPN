@@ -1,6 +1,3 @@
-//! A zip of everything needed to understand a problem, with anything that identifies the user's
-//! servers, subscriptions or machine removed. Saved in Downloads; nothing is sent anywhere.
-
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -51,9 +48,6 @@ fn scrub_json(value: &mut Value) {
     }
 }
 
-/// Replaces the sites and addresses a connection went to in sing-box's log. At the default log level
-/// every connection is a line naming its destination, which is a record of what was browsed, and a
-/// file meant to be sent to someone who helps with a problem does not need it.
 pub fn hide_destinations(log: &str) -> String {
     const MARKERS: [(&str, &str); 3] = [("connection to ", "[destination]"), ("connection from ", "[source]"), ("dns: ", "[hidden]")];
     log.lines()
@@ -108,8 +102,6 @@ pub fn build(material: &Material) -> Result<Vec<u8>> {
     stored_zip(&files.iter().map(|(name, text)| (*name, text.as_bytes())).collect::<Vec<_>>())
 }
 
-/// A zip with every file stored without compression. Text this size does not need squeezing, and
-/// the format is small enough to write here instead of adding a dependency.
 pub fn stored_zip(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
     fn put16(out: &mut Vec<u8>, v: u16) {
         out.extend_from_slice(&v.to_le_bytes());
@@ -124,7 +116,6 @@ pub fn stored_zip(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
         let mut crc = flate2::Crc::new();
         crc.update(data);
         let offset = u32::try_from(out.len()).map_err(|_| AppError::Invalid("the diagnostics bundle is too large".into()))?;
-        // Local file header: version 20, flags 0 (UTF-8 names are ASCII here), stored, DOS date 1980-01-01.
         for (width, value) in [(32, 0x0403_4b50u32), (16, 20), (16, 0), (16, 0), (16, 0), (16, 0x21)] {
             if width == 32 { put32(&mut out, value) } else { put16(&mut out, value as u16) }
         }
@@ -245,7 +236,6 @@ pub fn diagnostics_export(app: tauri::AppHandle, state: State<AppState>) -> Resu
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let path = dir.join(format!("kage-diagnostics-{stamp}.zip"));
     crate::fsutil::write_private_atomic(&path, &bytes)?;
-    // Show it in Finder / Explorer; failing to is harmless.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

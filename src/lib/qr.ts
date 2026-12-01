@@ -1,6 +1,3 @@
-// Reads a QR code out of an image, for importing servers from a screenshot or a provider's
-// picture. Decoding runs here in the webview, so the app needs no image libraries in Rust.
-
 import jsQR from 'jsqr';
 
 /** First pass size: fast, and enough for a code that fills a good part of the picture. */
@@ -46,7 +43,6 @@ function decodeBitmap(bitmap: ImageBitmap, max: number): string | null {
 	canvas.height = height;
 	const context = canvas.getContext('2d', { willReadFrequently: true });
 	if (!context) return null;
-	// A transparent background would read as black and hide a dark code.
 	context.fillStyle = '#fff';
 	context.fillRect(0, 0, width, height);
 	context.drawImage(bitmap, 0, 0, width, height);

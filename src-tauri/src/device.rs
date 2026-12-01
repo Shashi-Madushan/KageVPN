@@ -1,6 +1,3 @@
-//! What this Mac is, for the places that need to say: feedback reports, and subscriptions from
-//! providers that limit how many devices may use them.
-
 use std::sync::OnceLock;
 
 #[cfg(not(windows))]
@@ -19,8 +16,6 @@ pub fn os_version() -> String {
     VERSION.get_or_init(|| read_version().unwrap_or_else(|| "unknown".into())).clone()
 }
 
-/// The hardware model, such as `Mac14,2` or a PC's product name. It names a kind of computer, not a
-/// particular one.
 pub fn model() -> String {
     static MODEL: OnceLock<String> = OnceLock::new();
     MODEL.get_or_init(|| read_model().unwrap_or_else(|| if cfg!(windows) { "PC" } else { "Mac" }.into())).clone()
@@ -57,8 +52,6 @@ fn read_model() -> Option<String> {
     local_machine(r"HARDWARE\DESCRIPTION\System\BIOS", "SystemProductName")
 }
 
-/// The headers device-limited subscription panels (Remnawave and the clients that follow Happ's
-/// convention) read. `id` is a random identifier made for this installation, not a hardware serial.
 pub fn subscription_headers(id: &str) -> Vec<(&'static str, String)> {
     vec![
         ("x-hwid", id.to_string()),
@@ -68,8 +61,6 @@ pub fn subscription_headers(id: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// A new device ID. Panels accept 10 to 64 letters, digits, `=` and `-`, and silently ignore
-/// anything else, so the shape matters.
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }

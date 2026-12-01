@@ -1,7 +1,3 @@
-//! A record of every time the VPN stopped without being asked to (`crashes.log` in the data
-//! folder): when, why, sing-box's exit status, and the last errors it printed. Entries are rare,
-//! and the file is cut down to its newest half when it grows past `MAX_BYTES`.
-
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -38,8 +34,6 @@ pub fn format_entry(kind: &str, reason: &str, details: &str, time: &str) -> Stri
     format!("==== {time} · {kind}\n{reason}\n{}\n\n", details.trim_end())
 }
 
-/// The first character boundary at or after `index`. Cutting text at a raw byte offset panics
-/// inside a multi-byte character (server names and domains are often not ASCII).
 fn boundary_at_or_after(text: &str, mut index: usize) -> usize {
     while !text.is_char_boundary(index) {
         index += 1;

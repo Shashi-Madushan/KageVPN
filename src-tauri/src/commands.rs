@@ -162,11 +162,6 @@ pub fn set_group(state: State<AppState>, id: String, group: Option<String>) -> R
 }
 
 #[tauri::command]
-pub fn reorder_profiles(state: State<AppState>, ids: Vec<String>) -> Result<()> {
-    state.store.lock().unwrap().reorder(&ids)
-}
-
-#[tauri::command]
 pub fn profile_link(state: State<AppState>, id: String) -> Result<String> {
     let store = state.store.lock().unwrap();
     store.get(&id).map(to_link).ok_or(AppError::ProfileNotFound)
@@ -231,7 +226,6 @@ pub fn clear_logs(state: State<AppState>) {
 pub async fn connect(app: AppHandle) -> Result<()> {
     reliability::user_took_over(&app);
     match session::connect(&app).await {
-        // The user pressed disconnect while it was starting; that is what they asked for.
         Err(error) if error.is_cancelled() => Ok(()),
         other => other,
     }
@@ -266,9 +260,6 @@ pub async fn test_all(app: AppHandle) -> Result<Vec<NodeLatency>> {
         .map(|p| (p.id.clone(), p.server.clone(), p.port))
         .collect();
     let connected = state.status.lock().unwrap().state == ConnState::Connected;
-    // While connected, servers in the running config are measured through the tunnel. The others
-    // (added since connecting, or past the config's limit) are measured directly; asking the engine
-    // about a server it does not have would report them all as dead.
     let in_tunnel = if connected { clash::known_tags(&app).await.unwrap_or_default() } else { Default::default() };
 
     let mut results = Vec::new();
@@ -367,8 +358,6 @@ pub struct ListResult {
     error: Option<String>,
 }
 
-/// Downloads the saved routing's lists now (one when `tag` is given), through the tunnel when it
-/// is up. Ignores the retry pause, since the user asked.
 #[tauri::command]
 pub async fn download_rule_sets(app: AppHandle, state: State<'_, AppState>, tag: Option<String>) -> Result<Vec<ListResult>> {
     let dir = state.paths.rule_sets_dir();
@@ -402,12 +391,8 @@ pub fn set_launch_at_login(app: AppHandle, enabled: bool) -> Result<()> {
     result.map_err(|e| AppError::Launch(e.to_string()))
 }
 
-/// Returns the settings as stored, which keep the data-cap blocks the page's copy may lack, so the
-/// page can show what really applies.
 #[tauri::command]
 pub fn set_routing(app: AppHandle, state: State<AppState>, mut settings: RoutingSettings) -> Result<RoutingSettings> {
-    // Blocks put in place by a data cap are managed only by the cap commands: a stale draft can
-    // neither remove nor recreate one.
     let stored = state.store.lock().unwrap().routing();
     settings.rules = crate::usage::caps::keep_cap_rules(&stored.rules, settings.rules);
     crate::config::validate_dns(&settings.dns)?;
@@ -415,14 +400,12 @@ pub fn set_routing(app: AppHandle, state: State<AppState>, mut settings: Routing
     crate::rulesets::validate_providers(&settings.custom_providers)?;
     let dir = state.paths.rule_sets_dir();
     let provider = crate::rulesets::provider_of(&settings);
-    // Files from another source are replaced (the old ones stay until the new ones arrive).
     let changed_source = crate::rulesets::downloaded_from(&dir).is_some_and(|id| id != provider.id);
     let (mut missing, _) = crate::rulesets::plan(&dir, &crate::rulesets::wanted(&settings), crate::rulesets::MAX_AGE);
     if changed_source {
         missing = crate::rulesets::wanted(&settings);
     }
     state.store.lock().unwrap().set_routing(settings.clone())?;
-    // Fetch new lists now, so connecting later does not wait for them and a failure shows up here.
     if !missing.is_empty() {
         let fetch = crate::rulesets::Fetch { provider: provider.clone(), proxy: crate::session::tunnel_proxy(&app) };
         tauri::async_runtime::spawn(async move {
@@ -438,8 +421,6 @@ pub fn set_routing(app: AppHandle, state: State<AppState>, mut settings: Routing
     Ok(settings)
 }
 
-/// Returns true when the kill switch was turned on but only takes effect at the next connect.
-/// Turning it off needs nothing here: the block watch lifts a block that is no longer wanted.
 #[tauri::command]
 pub fn set_reliability(app: AppHandle, state: State<AppState>, settings: ReliabilitySettings) -> Result<bool> {
     crate::sysproxy::bypass_list(&settings.bypass)?;
@@ -447,7 +428,6 @@ pub fn set_reliability(app: AppHandle, state: State<AppState>, settings: Reliabi
     let now = settings.kill_switch;
     state.store.lock().unwrap().set_reliability(settings)?;
     reliability::apply_hotkey(&app);
-    // The system proxy option, its bypass list or the proxy login changed: apply at once.
     crate::sysproxy::spawn_sync(app.clone());
     let status = state.status.lock().unwrap();
     Ok(reliability::kill_switch_waits_for_reconnect(was, now, status.state, status.mode))
@@ -485,7 +465,6 @@ pub async fn uninstall_root_service() -> Result<()> {
 #[tauri::command]
 pub async fn restore_network(state: State<'_, AppState>) -> Result<()> {
     reliability::restore_network().await?;
-    // The helper's marker would otherwise keep saying "blocked" until its next release.
     let _ = std::fs::remove_file(state.paths.blocked_file());
     Ok(())
 }
@@ -551,7 +530,6 @@ pub fn edit_subscription(
     }
     if subscription.url != url.trim() {
         subscription.url = url.trim().to_string();
-        // A new link is a fresh start: no back-off from the old one's failures.
         subscription.failures = 0;
         subscription.last_error = None;
     }

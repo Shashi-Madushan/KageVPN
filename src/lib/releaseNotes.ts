@@ -1,6 +1,3 @@
-// What's New content, newest first. Keep entries short and user-facing; the full history is in the docs changelog.
-// To announce a release: add an entry on top whose `version` matches package.json, so the sidebar badge appears.
-
 export type NoteKind = 'new' | 'improved' | 'fixed';
 
 export type Note = { kind: NoteKind; title: string; text: string; page?: 'apps' | 'settings' | 'profiles' | 'routing' | 'connections' | 'home' };

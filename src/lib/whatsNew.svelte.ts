@@ -12,7 +12,6 @@ function read(): string | null {
 	}
 }
 
-/** Which release notes the user has looked at. "Seen" is a per-device convenience, so it lives in the webview's storage. */
 class WhatsNew {
 	private seen = $state<string | null>(read());
 
@@ -31,7 +30,6 @@ class WhatsNew {
 		try {
 			localStorage.setItem(KEY, current);
 		} catch {
-			// blocked storage: the badge may show again next launch
 		}
 	}
 }

@@ -113,8 +113,6 @@ fn status_text(status: &Status) -> String {
     }
 }
 
-/// The menu's connect button: its text, and whether it can be pressed. While sing-box is being
-/// stopped there is nothing to ask for, so it says so instead of looking connected.
 fn toggle_item(status: &Status) -> (&'static str, bool) {
     if status.disconnecting {
         return ("Disconnecting…", false);
@@ -147,8 +145,6 @@ fn icon(state: State) -> tauri::Result<Image<'static>> {
     Image::from_bytes(bytes).map(for_taskbar)
 }
 
-/// The icons are black macOS template images, which macOS recolours for the menu bar. Windows shows
-/// them as they are, so there they are painted in the taskbar's text colour instead.
 #[cfg(windows)]
 fn for_taskbar(image: Image<'static>) -> Image<'static> {
     let light = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
@@ -199,16 +195,9 @@ fn smooth(traffic: Option<Traffic>) -> Option<(u64, u64)> {
     Some((next.0 as u64, next.1 as u64))
 }
 
-/// Draws the menu bar icon for `state`, adding the speed readout while connected.
-///
-/// The icon and its template flag are applied in one call (`set_icon` followed by
-/// `set_icon_as_template` renders twice on macOS, which shows up as flicker), and a frame
-/// identical to the one on screen is skipped. While connected with the readout enabled the
-/// icon always has the readout's full width, so the menu bar never shifts.
 fn refresh(app: &AppHandle, state: State, traffic: Option<Traffic>) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
     let down = state == State::Connected && TUNNEL_DOWN.load(Ordering::Relaxed);
-    // The Windows tray only has room for a square icon, so the speed readout is macOS only.
     let show = crate::platform::CURRENT.speed_in_tray && app.state::<AppState>().store.lock().unwrap().settings().show_speed;
     let rates = smooth(traffic.filter(|_| show && state == State::Connected));
 
@@ -249,15 +238,10 @@ fn format_rate(bytes_per_second: u64) -> String {
     } else if value < 10.0 * MIB {
         format!("{:.1}M", value / MIB)
     } else {
-        // The readout has five cells; "120.0M" would lose its unit.
         format!("{:.0}M", value / MIB)
     }
 }
 
-/// The window with this label, building it from `tauri.conf.json` when it does not exist.
-///
-/// Windows are declared with `create: false` and destroyed when hidden, so the WebView (tens of
-/// megabytes of WebKit helper processes) only exists while the user can see it.
 fn window_or_create(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
     if let Some(window) = app.get_webview_window(label) {
         return Some(window);
@@ -269,7 +253,6 @@ fn window_or_create(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
 pub fn show_main_window(app: &AppHandle) {
     hide_popover(app);
     if let Some(window) = window_or_create(app, "main") {
-        // The app is menu-bar only (LSUIElement); it gets a Dock icon while its window is open.
         #[cfg(target_os = "macos")]
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         let _ = window.show();
@@ -336,8 +319,6 @@ fn place_below(app: &AppHandle, window: &tauri::WebviewWindow, anchor: Rect, cur
     let scale = window.scale_factor().unwrap_or(1.0);
     let mut position = anchor.position.to_physical::<f64>(scale);
     let mut size = anchor.size.to_physical::<f64>(scale);
-    // Windows reports an empty rectangle (0, 0, 0, 0) for an icon in the hidden-icons flyout; the
-    // click itself is then the best anchor there is.
     if size.width < 1.0 || size.height < 1.0 || (position.x == 0.0 && position.y == 0.0) {
         position = cursor;
         size = tauri::PhysicalSize::new(1.0, 1.0);
@@ -346,7 +327,6 @@ fn place_below(app: &AppHandle, window: &tauri::WebviewWindow, anchor: Rect, cur
 
     let center_x = position.x + size.width / 2.0;
     let monitor = app.monitor_from_point(center_x, position.y).ok().flatten().map(|m| {
-        // On Windows the popover stays clear of the taskbar, so it uses the monitor's work area.
         let (origin, extent) = if cfg!(windows) { (&m.work_area().position, &m.work_area().size) } else { (m.position(), m.size()) };
         (f64::from(origin.x), f64::from(origin.y), f64::from(extent.width), f64::from(extent.height))
     });
@@ -355,9 +335,6 @@ fn place_below(app: &AppHandle, window: &tauri::WebviewWindow, anchor: Rect, cur
     let _ = window.set_position(PhysicalPosition::new(x as i32, y as i32));
 }
 
-/// Where the popover goes for a tray icon at `anchor` (x, y, width, height): centred under it, or
-/// above it when the icon is in the lower half of the screen (the Windows taskbar), kept inside the
-/// monitor (x, y, width, height). All in physical pixels.
 fn popover_origin(anchor: (f64, f64, f64, f64), window: (f64, f64), monitor: Option<(f64, f64, f64, f64)>, scale: f64) -> (f64, f64) {
     let (ax, ay, aw, ah) = anchor;
     let (ww, wh) = window;
@@ -388,7 +365,6 @@ pub fn toggle_connection(app: &AppHandle) {
         }
         let result = match state {
             State::Disconnected => session::connect(&app).await,
-            // While it is still starting, disconnecting means "cancel".
             State::Connected | State::Connecting => session::disconnect(&app).await,
         };
         match result {
@@ -401,8 +377,6 @@ pub fn toggle_connection(app: &AppHandle) {
     });
 }
 
-/// Checks that the server answers and says so in a notification. While connected the check goes
-/// through the tunnel (so it proves traffic flows); otherwise it is a TCP connect to the server.
 pub fn ping_server(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

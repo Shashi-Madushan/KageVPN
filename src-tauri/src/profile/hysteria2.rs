@@ -64,7 +64,6 @@ impl ProtocolDef for Hysteria2 {
     }
 
     fn outbound(&self, profile: &Profile) -> Value {
-        // QUIC carries its own transport, and browser fingerprints and Reality do not apply to it.
         let settings: Hysteria2Settings = profile.settings_as().unwrap_or_default();
         let mut outbound = json!({
             "type": "hysteria2",
@@ -146,7 +145,6 @@ fn parse(link: &str) -> Result<Profile> {
         Some(other) => return Err(invalid(format!("obfuscation '{other}' is not supported"))),
     };
 
-    // QUIC has no browser fingerprint, so only the name, ALPN and insecure flag carry over.
     let tls = Tls { fingerprint: None, ..common::tls_of(&params) };
     let settings = Hysteria2Settings { password, tls, obfs };
     Ok(Profile::build(

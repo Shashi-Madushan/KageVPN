@@ -219,11 +219,7 @@ pub fn to_link(profile: &Profile) -> String {
     common::build_link("vless", &settings.uuid, profile, &query.finish())
 }
 
-/// `pcs` is a certificate hash while sing-box pins public keys, so this value is a
-/// placeholder: the first connection reports the server's real key to trust.
 fn hex_to_base64(hex: &str) -> Option<String> {
-    // Only ASCII hex digits get past this check, so the two-byte slices below always fall on
-    // character boundaries; slicing arbitrary text here used to panic and end the whole app.
     if !hex.len().is_multiple_of(2) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }

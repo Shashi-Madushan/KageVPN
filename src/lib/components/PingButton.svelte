@@ -4,7 +4,6 @@
 	import Icon from './Icon.svelte';
 
 	const via = $derived(app.connected ? 'tunnel' : 'server');
-	// Connected, the latency measured on connect is shown until the button is pressed.
 	const check = $derived(
 		app.check && app.checkVia === via
 			? app.check

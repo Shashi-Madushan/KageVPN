@@ -26,9 +26,6 @@ fn archive_name(url: &str) -> &'static str {
         "archive.tar.gz"
     }
 }
-/// A sing-box archive is about 30 MB. These limits stop a damaged or hostile download from filling
-/// the disk, and a small archive that unpacks into something huge (a decompression bomb) from doing
-/// the same through the extraction.
 const MAX_ARCHIVE_BYTES: u64 = 300 * 1024 * 1024;
 #[cfg(not(test))]
 const MAX_BINARY_BYTES: u64 = 1024 * 1024 * 1024;
@@ -62,8 +59,6 @@ pub async fn install(
     result
 }
 
-/// Refuses a release whose version could name a folder outside the engine folder, or whose download
-/// address is not https. Both come from a web service, so they are checked before they are used.
 fn check_release(release: &Release) -> Result<()> {
     if Version::parse(&release.version).is_none() {
         return Err(AppError::Invalid("the release has a version this app cannot use".into()));
@@ -124,7 +119,6 @@ async fn download(reporter: &Reporter, release: &Release, destination: &Path) ->
         .connect_timeout(CONNECT_TIMEOUT)
         .redirect(crate::downloads::https_only_redirects())
         .build()?;
-    // Connecting is bounded above; this bounds the wait for the server's first answer.
     let response = tokio::time::timeout(STALL_AFTER, client.get(&release.url).send())
         .await
         .map_err(|_| AppError::Launch("the download server did not respond, try again later".into()))??
@@ -169,7 +163,6 @@ pub fn extract_binary(binary_name: &str, archive: &Path, destination: &Path) -> 
                 return Err(AppError::Launch(format!("the {binary_name} binary in the archive is larger than expected")));
             }
             let mut out = File::create(destination)?;
-            // The header's size is only a claim; the copy itself is capped too.
             let copied = std::io::copy(&mut (&mut entry).take(MAX_BINARY_BYTES + 1), &mut out)?;
             if copied > MAX_BINARY_BYTES {
                 let _ = fs::remove_file(destination);
@@ -188,7 +181,6 @@ fn extract_from_zip(binary_name: &str, archive: &Path, destination: &Path) -> Re
     let mut zip = zip::ZipArchive::new(File::open(archive)?).map_err(|e| AppError::Launch(format!("the archive could not be read: {e}")))?;
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index).map_err(|e| AppError::Launch(format!("the archive could not be read: {e}")))?;
-        // `enclosed_name` refuses names that climb out of the archive; only the file name is used anyway.
         let is_binary = entry.is_file() && entry.enclosed_name().is_some_and(|p| p.file_name().is_some_and(|n| n == binary_name));
         if !is_binary {
             continue;
@@ -216,7 +208,6 @@ fn verify_binary(spec: &CoreSpec, binary: &Path, staging: &Path, check_config: O
     if info.outdated {
         return Err(AppError::Launch(format!("version {} is older than the supported minimum", info.version)));
     }
-    // Validating a config is a sing-box subcommand, so only cores with a runtime adapter do it.
     if let Some(config) = check_config.filter(|_| spec.runnable) {
         let path = staging.join("check.json");
         fs::write(&path, serde_json::to_vec(&config)?)?;

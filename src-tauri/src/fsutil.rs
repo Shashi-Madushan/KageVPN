@@ -2,8 +2,6 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 
-/// Options for a file only its owner may read: new files get mode 0600. Logs and the usage history
-/// list the sites a person visited, so they are never left readable by other accounts on the Mac.
 pub fn private_options() -> OpenOptions {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut options = OpenOptions::new();
@@ -51,10 +49,6 @@ pub fn restrict_dir(path: &Path) {
     let _ = path;
 }
 
-/// Writes `bytes` to `path` so a crash can never leave a half-written file behind.
-///
-/// The data goes to a sibling temp file (owner read/write only), is flushed to disk, and is then
-/// renamed over the target, which is atomic on the same filesystem.
 pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");

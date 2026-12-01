@@ -1,6 +1,3 @@
-//! The app's side of the helper pipe. The connection stays open for the whole TUN run: closing it,
-//! by disconnecting, quitting or crashing, is what makes the service stop sing-box.
-
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::sync::Mutex;
@@ -33,7 +30,6 @@ pub fn is_running() -> bool {
 
 /// Sends the configuration to the service and returns the pid of the sing-box it started.
 pub fn start(config: serde_json::Value, cancel: &AtomicBool) -> Result<u32> {
-    // Release any previous pipe handle first so the single-instance pipe server can accept us.
     stop();
     let mut pipe = connect(cancel)?;
     let reply = ask(&mut pipe, &Request::Start { config })?;

@@ -1,7 +1,3 @@
-//! The Windows system proxy as data: the per-user WinINet values Kage saves, sets and puts back.
-//! Kept free of Windows calls so the rules are tested on every OS; `sysproxy_windows.rs` reads and
-//! writes the registry with them.
-
 use serde::{Deserialize, Serialize};
 
 const LOCALHOST: &str = "127.0.0.1";
@@ -10,8 +6,6 @@ const LOCAL_NAMES: &str = "<local>";
 /// An address range wider than this many `a.b.c.*` patterns is widened to the next whole octet.
 const MAX_EXPANSION: u32 = 32;
 
-/// The values under `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings` that Kage
-/// changes. `None` means the value did not exist, so putting it back deletes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Values {
@@ -28,8 +22,6 @@ pub struct Saved {
     pub before: Values,
 }
 
-/// The values that point Windows at the local proxy. An automatic configuration script would win
-/// over the manual proxy, so it is removed while connected (and put back after).
 pub fn kage_values(port: u16, bypass: &[String]) -> Values {
     Values {
         proxy_enable: Some(1),
@@ -39,15 +31,10 @@ pub fn kage_values(port: u16, bypass: &[String]) -> Values {
     }
 }
 
-/// Whether the current values still point at Kage on `port`. If the user pointed Windows somewhere
-/// else while connected, Kage leaves their choice alone.
 pub fn still_kage(current: &Values, port: u16) -> bool {
     current.proxy_enable == Some(1) && current.proxy_server.as_deref() == Some(format!("{LOCALHOST}:{port}").as_str())
 }
 
-/// The bypass list in WinINet's form: `;`-separated patterns where `*` is a wildcard and address
-/// ranges are written as `10.*`. IPv6 ranges cannot be written that way and are left out; plain
-/// IPv6 addresses are bracketed. `<local>` is always added.
 pub fn override_list(bypass: &[String]) -> String {
     let mut parts: Vec<String> = Vec::new();
     for entry in bypass {
@@ -75,8 +62,6 @@ fn patterns(entry: &str) -> Vec<String> {
     }
 }
 
-/// `10.0.0.0/8` → `10.*`; `172.16.0.0/12` → `172.16.*` to `172.31.*`. A prefix that would need more
-/// than `MAX_EXPANSION` patterns is widened to the whole octet above it.
 fn ipv4_range(ip: std::net::Ipv4Addr, prefix: u32) -> Vec<String> {
     if prefix == 0 {
         return vec!["*".into()];

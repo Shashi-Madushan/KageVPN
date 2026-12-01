@@ -55,7 +55,6 @@ class AppStore {
 	latencyHistory = $state<Record<string, (number | null)[]>>({});
 	exitIp = $state<string | null>(null);
 	delayMs = $state<number | null>(null);
-	/** Result of the Ping button: through the tunnel when connected, straight to the server otherwise. */
 	check = $state<Latency | undefined>(undefined);
 	/** What `check` measured, so a result is not shown after the connection state changed. */
 	checkVia = $state<'tunnel' | 'server'>('server');
@@ -119,12 +118,10 @@ class AppStore {
 		this.auto = snap.auto;
 	}
 
-	/** Re-reads the routing settings, for when something other than the Routing page changed them (a data cap). */
 	async reloadRouting() {
 		try {
 			this.routing = (await api.snapshot()).routing;
 		} catch {
-			// The next change or restart reads it again.
 		}
 	}
 
@@ -162,10 +159,6 @@ class AppStore {
 		}
 	}
 
-	/**
-	 * Runs an action that changes saved state. Returns false, after telling the user, when it failed,
-	 * so the screen never shows a change the app did not keep.
-	 */
 	private async attempt(action: () => Promise<unknown>): Promise<boolean> {
 		try {
 			await action();
@@ -177,15 +170,12 @@ class AppStore {
 	}
 
 	async toggle() {
-		// A second press while sing-box is shutting down would only queue another stop.
 		if (this.disconnecting) return;
 		if (this.busy) {
-			// Still connecting: pressing again cancels, unless it is the tail of a double-click.
 			if (Date.now() - this.connectingSince > CANCEL_GUARD_MS) await this.run(api.disconnect);
 			return;
 		}
 		if (!this.connected) {
-			// Without an engine connecting can only fail, so offer the download instead.
 			const { core } = await import('./core.svelte');
 			if (core.missing) {
 				core.promptInstall = true;
@@ -310,10 +300,6 @@ class AppStore {
 		return true;
 	}
 
-	/**
-	 * Picks a server, or `auto` for the fastest, from the menu bar. While connected a server change
-	 * happens in place; switching to or from Auto needs a new tunnel, so it reconnects.
-	 */
 	async chooseServer(choice: string) {
 		const wantAuto = choice === 'auto';
 		if (wantAuto === this.auto.enabled) {
@@ -355,10 +341,6 @@ class AppStore {
 		return true;
 	}
 
-	/**
-	 * Saves the routing settings and shows them as stored. `fromApps` is for the Apps page, where a
-	 * per-app choice can switch the mode to Rules: saved rules that start applying are then named.
-	 */
 	async saveRouting(next: RoutingSettings, fromApps = false) {
 		const before = this.routing ? ($state.snapshot(this.routing) as RoutingSettings) : null;
 		let stored = next;
@@ -437,10 +419,6 @@ class AppStore {
 		if (removed) this.notify(`Removed ${removed} server${removed === 1 ? '' : 's'}.`, 'info');
 	}
 
-	/**
-	 * Adds a rule for one app at the top of the list, so it wins over broader rules. Global and
-	 * Direct become Rules mode with the same default, which routes everything else as before.
-	 */
 	async routeApp(rule: Pick<Rule, 'kind' | 'value'>, action: RouteAction) {
 		if (!this.routing) return false;
 		const next: RoutingSettings = structuredClone($state.snapshot(this.routing));

@@ -1,10 +1,3 @@
-//! Running sing-box on Windows. Proxy Only mode runs it as a hidden child of the app inside a Job
-//! Object that kills it when the app's last handle closes, so a crashed app never leaves a proxy
-//! running. A watcher thread does what `supervisor.sh` does on macOS: it ends the run when the
-//! stop file appears, notes how sing-box exited, and puts the system proxy back if sing-box died
-//! on its own. TUN mode needs administrator rights, so it goes through the helper service
-//! (`service.rs`, installed by `daemon.rs`, reached by `client.rs`).
-
 pub mod daemon;
 mod client;
 pub mod service;
@@ -34,8 +27,6 @@ pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const POLL: Duration = Duration::from_millis(500);
 const MAX_STDERR_LOG: u64 = 1_000_000;
 
-/// The Job Object of the current run. Kept open for the run's lifetime: when the app exits, Windows
-/// closes it and the job kills sing-box.
 struct Job(HANDLE);
 // SAFETY: a job handle is a kernel object handle, usable from any thread; it is only closed in Drop.
 unsafe impl Send for Job {}
@@ -231,8 +222,6 @@ pub fn is_alive(_pid: u32) -> bool {
     }
 }
 
-/// Shell commands as administrator are a macOS thing (the kill switch); the Windows kill switch
-/// comes with phase 3.
 pub(crate) async fn run_admin_script(_command: &str, _prompt: &str) -> Result<String> {
     Err(AppError::Launch("this is not available on Windows yet".into()))
 }

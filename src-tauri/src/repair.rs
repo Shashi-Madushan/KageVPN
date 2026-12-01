@@ -1,6 +1,3 @@
-//! One-click repair of the VPN service: clears the leftovers of an interrupted run and installs the
-//! root service again. For a service that an OS update unloaded, or stale files that confuse a start.
-
 use std::path::PathBuf;
 
 use tauri::State;

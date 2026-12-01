@@ -66,8 +66,6 @@ impl CoreSettings {
         }
     }
 
-    /// The version a rollback would switch to: the last good one if it is not the active one,
-    /// otherwise the one used before, and only if it is still installed.
     pub fn rollback_target(&self, installed: &[String]) -> Option<String> {
         [&self.good_version, &self.previous_version]
             .into_iter()
@@ -215,8 +213,6 @@ pub fn installed(paths: &AppPaths, spec: &CoreSpec) -> Vec<Installed> {
     found.into_iter().map(|(_, installed)| installed).collect()
 }
 
-/// Removes every installed version except the active one and the rollback target. Returns the
-/// versions removed.
 pub fn remove_old(paths: &AppPaths, spec: &CoreSpec, settings: &CoreSettings) -> Result<Vec<String>> {
     let versions: Vec<String> = installed(paths, spec).into_iter().map(|i| i.version).collect();
     let keep = settings.rollback_target(&versions);
@@ -260,8 +256,6 @@ pub fn locate(spec: &CoreSpec) -> Result<PathBuf> {
         .ok_or(AppError::SingBoxMissing)
 }
 
-/// Where a Windows user is likely to have put a sing-box they installed themselves: the usual
-/// install folders and package-manager folders, and an unpacked download left in Downloads.
 #[cfg(windows)]
 fn windows_locations(binary: &str) -> Vec<PathBuf> {
     let under = |var: &str, rest: &str| std::env::var_os(var).map(|base| PathBuf::from(base).join(rest));
@@ -281,7 +275,6 @@ fn windows_locations(binary: &str) -> Vec<PathBuf> {
         folders.insert(0, exe_dir.join("bin"));
         folders.insert(1, exe_dir);
     }
-    // An unpacked release zip: Downloads\sing-box-<version>-windows-amd64\, newest name first.
     if let Some(downloads) = under("USERPROFILE", "Downloads") {
         let mut unpacked: Vec<PathBuf> = fs::read_dir(downloads)
             .into_iter()

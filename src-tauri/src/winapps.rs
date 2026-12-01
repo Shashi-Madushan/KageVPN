@@ -1,10 +1,5 @@
-//! Reading the Windows uninstall entries, kept free of Windows calls so it is tested everywhere;
-//! `apps_windows.rs` feeds it from the registry.
-
 use std::path::{Path, PathBuf};
 
-/// The program a `DisplayIcon` value points at: `"C:\App\app.exe",0` or `C:\App\app.exe`. `None`
-/// for an icon file or anything that is not an `.exe`.
 pub fn exe_from_display_icon(value: &str) -> Option<PathBuf> {
     let value = value.trim();
     let path = match value.strip_prefix('"') {
@@ -17,7 +12,6 @@ pub fn exe_from_display_icon(value: &str) -> Option<PathBuf> {
 
 /// Uninstallers and updaters are not the app the user means.
 pub fn is_helper(exe: &Path) -> bool {
-    // Split by hand: Windows paths are tested on macOS too, where `\` is not a separator.
     let text = exe.to_string_lossy().to_ascii_lowercase();
     let name = text.rsplit(['\\', '/']).next().unwrap_or_default();
     ["unins", "uninst", "uninstall", "setup", "update", "updater", "installer"].iter().any(|word| name.starts_with(word))

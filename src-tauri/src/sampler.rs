@@ -1,7 +1,3 @@
-//! A resource sample for `app.log` every 30 seconds: memory and CPU of the app and sing-box,
-//! open file descriptors against the limit, and the number of live connections. If the app
-//! restarts under heavy traffic, the last samples before the restart show what was running out.
-
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};

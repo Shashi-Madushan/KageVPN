@@ -89,7 +89,6 @@ impl ProtocolDef for Tuic {
     }
 
     fn outbound(&self, profile: &Profile) -> Value {
-        // QUIC carries its own transport, and browser fingerprints and Reality do not apply to it.
         let settings: TuicSettings = profile.settings_as().unwrap_or_default();
         let mut outbound = json!({
             "type": "tuic",
@@ -194,7 +193,6 @@ fn parse(link: &str) -> Result<Profile> {
     let udp_relay_mode = choice_or(&params.get("udp_relay_mode").unwrap_or_default(), DEFAULT_RELAY_MODE);
     check_choice(&udp_relay_mode, RELAY_MODES, "UDP relay mode")?;
 
-    // QUIC has no browser fingerprint, so only the name, ALPN and insecure flag carry over.
     let mut tls = Tls { fingerprint: None, ..common::tls_of(&params) };
     tls.allow_insecure |= params.flag(&["allow_insecure"]);
     if tls.alpn.is_empty() {

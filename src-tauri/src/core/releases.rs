@@ -74,7 +74,6 @@ fn select(spec: &CoreSpec, releases: Vec<GithubRelease>, channel: Channel) -> Ve
         .filter(|r| channel == Channel::Prerelease || !r.prerelease)
         .filter_map(|release| {
             let version = release.tag_name.trim_start_matches('v').to_string();
-            // The version becomes a folder name, and the address is downloaded and run.
             Version::parse(&version)?;
             let wanted = asset_name(spec, &version);
             let asset = release.assets.into_iter().find(|a| a.name == wanted && a.browser_download_url.starts_with("https://"))?;

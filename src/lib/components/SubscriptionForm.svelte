@@ -34,7 +34,6 @@
 		{ value: 'custom', label: 'Custom…' }
 	];
 
-	// The form edits a copy; later changes to the saved subscription do not reset what is typed.
 	const initial = untrack(() => subscription);
 	const initialAgent = initial?.userAgent ?? '';
 	const preset = clients.some((c) => c.value === initialAgent && c.value !== 'custom');
@@ -44,7 +43,6 @@
 	let client = $state(preset ? initialAgent : 'custom');
 	let customAgent = $state(preset ? '' : initialAgent);
 	let sendDeviceId = $state(initial?.sendDeviceId ?? false);
-	// Editing opens the options a user changed before; adding keeps them out of the way.
 	let showOptions = $state(!!initial?.userAgent || !!initial?.sendDeviceId);
 
 	function submit(e: SubmitEvent) {

@@ -33,15 +33,10 @@ async fn port_open(port: u16) -> bool {
 /// How many ports after the preferred one are tried before asking the system for any free port.
 const PORT_SEARCH_SPAN: u16 = 50;
 
-/// Whether this program could listen on `port` of the loopback address now. A listener on another
-/// address (such as every address) can still let a bind succeed on macOS, so an answering
-/// connection counts as taken too.
 async fn port_free(port: u16) -> bool {
     !port_open(port).await && std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
-/// `preferred` when it is free, else the next free port after it (skipping `avoid`), else any port
-/// the system hands out.
 pub async fn free_port(preferred: u16, avoid: &[u16]) -> Option<u16> {
     for port in preferred..=preferred.saturating_add(PORT_SEARCH_SPAN) {
         if !avoid.contains(&port) && port_free(port).await {
@@ -65,9 +60,6 @@ impl Ports {
     }
 }
 
-/// Picks the ports for a new connection. `mixed_taken_by_us` is true when the busy proxy port is
-/// most likely a sing-box this app stopped a moment ago: it is waited for, because moving to
-/// another port would leave that process running.
 pub async fn choose_ports(mixed_taken_by_us: bool) -> Result<Ports> {
     if mixed_taken_by_us && port_open(DEFAULT_MIXED_PORT).await && !wait_until_closed(DEFAULT_MIXED_PORT, Duration::from_secs(10)).await {
         return Err(AppError::Launch(format!("port {DEFAULT_MIXED_PORT} is already in use, is another sing-box running?")));
@@ -92,8 +84,6 @@ pub async fn wait_until_closed(port: u16, timeout: Duration) -> bool {
     }
 }
 
-/// How long a tiny page takes through the tunnel. A healthy tunnel costs one request; the other
-/// addresses are only tried when the first fails.
 pub async fn proxy_delay() -> Result<u64> {
     let urls: Vec<&str> = std::iter::once(PROBE_URL).chain(PROBE_FALLBACKS).collect();
     first_answer(&proxied_client()?, &urls).await
@@ -114,14 +104,10 @@ async fn first_answer(client: &Client, urls: &[&str]) -> Result<u64> {
 
 pub async fn exit_ip() -> Result<String> {
     let response = proxied_client()?.get(IP_URL).send().await?.error_for_status()?;
-    // The answer is one address; anything long is not that.
     let body = crate::downloads::read_limited(response, 1024).await?;
     Ok(String::from_utf8_lossy(&body).trim().to_string())
 }
 
-/// One client for every probe: building a client loads TLS roots, which is wasteful to repeat
-/// every few seconds. Idle connections are not kept, so a restarted tunnel never meets a stale one.
-/// It is built again when the proxy address or login changes.
 fn proxied_client() -> Result<Client> {
     static CLIENT: Mutex<Option<(String, Client)>> = Mutex::new(None);
     let proxy_url = crate::config::proxy_url();

@@ -2,8 +2,6 @@ use tauri::AppHandle;
 
 pub fn setup(_app: &AppHandle) {}
 
-/// A bundled macOS app has its own notification identity; a dev binary does not, so the
-/// system silently drops its notifications and we go through osascript instead.
 #[cfg(target_os = "macos")]
 fn is_bundled() -> bool {
     std::env::current_exe()
@@ -11,8 +9,6 @@ fn is_bundled() -> bool {
         .unwrap_or(false)
 }
 
-/// The same failure is reported from several places (each webview, the backend), so drop
-/// an identical notification that follows another within a few seconds.
 fn is_duplicate(title: &str, body: &str) -> bool {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};

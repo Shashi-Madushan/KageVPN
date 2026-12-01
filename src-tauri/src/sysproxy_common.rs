@@ -1,6 +1,3 @@
-//! What the system proxy does on every OS: the bypass list, the state shown in the app, and when
-//! the proxy applies. The macOS and Windows files each include this.
-
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};

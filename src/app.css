@@ -56,7 +56,6 @@
 	color-scheme: dark;
 }
 
-/* Follow the system unless the user picked a theme. */
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']):not([data-theme='dark']) {
 		--fg: #f5f5f7;
@@ -76,8 +75,6 @@
 	}
 }
 
-/* Windows draws an opaque window (no Mica or vibrancy behind the page), so the translucent surfaces
-   above become solid colours. */
 :root[data-os='windows'] {
 	--win-bg: #f3f3f3;
 	--surface: #ffffff;
@@ -175,7 +172,6 @@ button:disabled {
 	}
 }
 
-/* ---- Shared primitives ---- */
 .btn {
 	display: inline-flex;
 	align-items: center;
@@ -211,7 +207,6 @@ button:disabled {
 	user-select: text;
 }
 
-/* Compact window: tighter page padding */
 @media (max-width: 759px) {
 	:root {
 		--page-pad: 14px;
@@ -223,7 +218,6 @@ button:disabled {
 	}
 }
 
-/* Global toggle switch */
 input[type='checkbox'] {
 	width: 34px;
 	height: 20px;
@@ -254,7 +248,6 @@ input[type='checkbox']:checked::after {
 	transform: translateX(14px);
 }
 
-/* ---- Grouped lists (settings-style sections) ---- */
 .section {
 	display: grid;
 	gap: 6px;
@@ -342,7 +335,6 @@ input[type='checkbox']:checked::after {
 	background: var(--accent);
 }
 
-/* ---- Form fields ---- */
 .field {
 	display: grid;
 	gap: 5px;

@@ -1,13 +1,3 @@
-//! The macOS system proxy for Proxy Only mode: apps that follow the system settings use the local
-//! proxy without being set up one by one.
-//!
-//! Every change goes through `/usr/sbin/networksetup`, which macOS lets change network settings
-//! without an administrator password (it is entitled for that right). Before the first change the
-//! previous settings of every service are saved to a file, with a restore script beside it that
-//! the supervisor runs if the app dies, so a crash never leaves a proxy pointing at nothing.
-//! A restore only touches services that still point at Kage, so a change the user made while
-//! connected is kept.
-
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -21,9 +11,6 @@ const LOCALHOST: &str = "127.0.0.1";
 #[path = "sysproxy_common.rs"]
 mod common;
 pub use common::*;
-
-
-// ── What macOS stores per service ───────────────────────────────────────────
 
 /// One of the Web, Secure Web and SOCKS proxies of a service.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,14 +79,10 @@ impl Kind {
     }
 }
 
-// ── Reading networksetup output ─────────────────────────────────────────────
-
 fn field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     text.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(':')).map(str::trim)
 }
 
-/// `-listallnetworkservices`: the enabled services; disabled ones start with `*` and the first line
-/// is an explanation.
 pub fn parse_services(text: &str) -> Vec<String> {
     text.lines()
         .skip_while(|line| line.starts_with("An asterisk"))
@@ -138,8 +121,6 @@ pub fn parse_bypass(text: &str) -> Vec<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
 }
 
-// ── Deciding ────────────────────────────────────────────────────────────────
-
 /// Whether this service still points at Kage's local proxy on `port`.
 pub fn still_kage(current: &ServiceProxy, port: u16) -> bool {
     Kind::ALL.iter().any(|kind| {
@@ -148,8 +129,6 @@ pub fn still_kage(current: &ServiceProxy, port: u16) -> bool {
     })
 }
 
-/// Whether a service has a proxy with a login. Its password lives in the Keychain and cannot be
-/// put back, so Kage leaves such a service alone.
 pub fn has_login(service: &ServiceProxy) -> bool {
     Kind::ALL.iter().any(|kind| kind.of(service).enabled && kind.of(service).authenticated)
 }
@@ -158,7 +137,6 @@ pub fn has_login(service: &ServiceProxy) -> bool {
 pub fn set_commands(service: &str, port: u16, bypass: &[String]) -> Vec<Vec<String>> {
     let s = service.to_string();
     let mut commands: Vec<Vec<String>> = Kind::ALL.iter().map(|k| vec![k.set().into(), s.clone(), LOCALHOST.into(), port.to_string()]).collect();
-    // An automatic proxy or discovery would take precedence over the manual proxies.
     commands.push(vec!["-setautoproxystate".into(), s.clone(), "off".into()]);
     commands.push(vec!["-setproxyautodiscovery".into(), s.clone(), "off".into()]);
     commands.push(bypass_command(&s, bypass));
@@ -170,8 +148,6 @@ pub fn restore_commands(saved: &ServiceProxy) -> Vec<Vec<String>> {
     let s = saved.service.clone();
     let mut commands = Vec::new();
     for kind in Kind::ALL {
-        // Setting the address turns the proxy on; a proxy that was off gets its old address
-        // (often empty, which networksetup accepts) and is turned off again.
         let proxy = kind.of(saved);
         commands.push(vec![kind.set().into(), s.clone(), proxy.host.clone(), proxy.port.to_string()]);
         if !proxy.enabled {
@@ -206,8 +182,6 @@ fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
-/// A shell script the supervisor runs when the app dies, putting back every saved service that
-/// still points at Kage on `port`. Only `networksetup` and `grep` run; all values are quoted.
 pub fn restore_script(snapshot: &Snapshot) -> String {
     let mut script = format!(
         "#!/bin/sh\n# Written by Kage: puts back the proxy settings it changed.\nNS={NETWORKSETUP}\n\
@@ -228,16 +202,12 @@ pub fn restore_script(snapshot: &Snapshot) -> String {
     script
 }
 
-// ── State ───────────────────────────────────────────────────────────────────
-
 /// The settings Kage saved before changing anything, and the port it set.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub port: u16,
     pub services: Vec<ServiceProxy>,
 }
-
-// ── Running commands ────────────────────────────────────────────────────────
 
 /// Runs `networksetup`; tests use a fake that records the calls.
 pub trait Runner {
@@ -250,7 +220,6 @@ impl Runner for NetworkSetup {
     fn run(&self, args: &[String]) -> Result<String> {
         let output = Command::new(NETWORKSETUP).args(args).output()?;
         let text = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
-        // networksetup often exits 0 after an error and says so in its output.
         if !output.status.success() || text.contains("** Error") || text.contains("requires admin") || text.contains("must run this tool as root") {
             let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("no output").trim().to_string();
             return Err(AppError::Launch(format!("macOS refused to change the proxy settings ({first})")));
@@ -300,9 +269,6 @@ pub fn has_snapshot(paths: &AppPaths) -> bool {
     paths.system_proxy_snapshot().exists()
 }
 
-/// Points every enabled service at the local proxy on `port`. Services seen for the first time
-/// are saved before they change; a run on a new port rewrites the saved port. On a failure the
-/// services already changed are put back.
 pub fn apply(paths: &AppPaths, runner: &dyn Runner, port: u16, bypass: &[String]) -> SystemProxyState {
     let failed = |reason: String| SystemProxyState::Failed { action: Action::Set, reason };
     let bypass = match bypass_list(bypass) {
@@ -320,7 +286,6 @@ pub fn apply(paths: &AppPaths, runner: &dyn Runner, port: u16, bypass: &[String]
             continue;
         }
         match read_service(runner, service) {
-            // A proxy with a login cannot be put back (its password is in the Keychain).
             Ok(current) if has_login(&current) => skipped.push(service.clone()),
             Ok(current) => snapshot.services.push(current),
             Err(e) => return failed(e.to_string()),
@@ -328,7 +293,6 @@ pub fn apply(paths: &AppPaths, runner: &dyn Runner, port: u16, bypass: &[String]
     }
     let old_port = snapshot.port;
     snapshot.port = port;
-    // Saved first: if anything below fails or the app dies, the restore knows what to put back.
     if let Err(e) = save(paths, &snapshot) {
         return failed(format!("could not save the current settings: {e}"));
     }
@@ -336,7 +300,6 @@ pub fn apply(paths: &AppPaths, runner: &dyn Runner, port: u16, bypass: &[String]
     for saved in &targets {
         for command in set_commands(&saved.service, port, &bypass) {
             if let Err(e) = runner.run(&command) {
-                // Put back what was changed; services on the old port count as Kage's too.
                 let _ = restore_with(paths, runner, &[port, old_port]);
                 return failed(e.to_string());
             }
@@ -384,8 +347,6 @@ fn restore_with(paths: &AppPaths, runner: &dyn Runner, ports: &[u16]) -> SystemP
     }
 }
 
-// ── In the app ──────────────────────────────────────────────────────────────
-
 /// One change at a time: a connect, a stop and a network change can all ask at once.
 static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -400,9 +361,6 @@ fn record(app: &tauri::AppHandle, new: SystemProxyState) {
     crate::session::update(app, |_| {});
 }
 
-/// Brings the macOS settings in line with the current run: set while connected in Proxy Only mode
-/// with the option on (on the run's port), put back otherwise. Runs `networksetup`, so call it off
-/// the async runtime (`spawn_sync`).
 pub fn sync(app: &tauri::AppHandle) {
     use tauri::Manager;
     let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
@@ -441,8 +399,6 @@ pub async fn restore_now(app: &tauri::AppHandle) -> SystemProxyState {
     .unwrap_or(SystemProxyState::Off)
 }
 
-/// At launch: settings left behind by a run that ended without putting them back (power loss,
-/// a killed supervisor) are put back before anything connects.
 pub fn restore_at_launch(paths: &AppPaths) {
     if has_snapshot(paths) {
         match restore(paths, &NetworkSetup) {

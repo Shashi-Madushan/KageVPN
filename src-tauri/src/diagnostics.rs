@@ -152,7 +152,6 @@ fn emit(app: &AppHandle, phase: &'static str, mbps: f64, progress: f64, ping: Op
 /// Latency through the tunnel: the median of a few tiny requests, plus the jitter between them.
 async fn measure_ping(app: &AppHandle) -> Result<(f64, f64)> {
     let client = tunnel_client(6)?;
-    // The first request pays for opening the connection, so it is not counted.
     let _ = client.get(PING_URL).send().await;
 
     let mut samples = Vec::new();
@@ -173,8 +172,6 @@ async fn measure_ping(app: &AppHandle) -> Result<(f64, f64)> {
     Ok(latency_stats(&samples))
 }
 
-/// Runs `workers` parallel streams for a fixed time, streaming a live reading while they go.
-/// Returns the average speed in Mbps over the whole phase.
 async fn measure_phase<F, Fut>(app: &AppHandle, phase: &'static str, workers: usize, ping: (f64, f64), spawn_worker: F) -> Result<f64>
 where
     F: Fn(Arc<AtomicU64>, Arc<AtomicBool>) -> Fut,
@@ -272,8 +269,6 @@ fn note_refusal(error: &reqwest::Error) {
     }
 }
 
-/// What to tell the user when a phase moved no data: the server answered with an error, or it
-/// never answered at all.
 fn no_data_message(refused_status: u16) -> String {
     match refused_status {
         0 => "the speed test server could not be reached through the tunnel".to_string(),

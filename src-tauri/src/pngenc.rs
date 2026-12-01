@@ -1,5 +1,3 @@
-//! A minimal PNG writer for small RGBA images (app icons on Windows), so no image crate is needed.
-
 use std::io::Write;
 
 /// The PNG bytes of a `width` x `height` RGBA image, rows top to bottom.
@@ -8,7 +6,6 @@ pub fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     if width == 0 || height == 0 || rgba.len() != stride * height as usize {
         return None;
     }
-    // Each row starts with filter type 0 (none).
     let mut raw = Vec::with_capacity((stride + 1) * height as usize);
     for row in rgba.chunks_exact(stride) {
         raw.push(0);

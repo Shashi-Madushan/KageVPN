@@ -27,8 +27,6 @@ pub enum RuleKind {
     DomainKeyword,
     IpCidr,
     ProcessName,
-    /// An installed app, stored as its bundle path (`/Applications/Slack.app`). Matches every
-    /// process inside the bundle, so helpers such as "Slack Helper (Renderer)" follow the app.
     App,
 }
 
@@ -70,9 +68,6 @@ pub struct RuleSetRef {
     pub action: Action,
 }
 
-/// Where country and category lists are downloaded from. The two addresses are templates: `{name}`
-/// stands for the country or category (`cn`, `category-ads-all`). An empty one means the source
-/// has no lists of that kind.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RuleProvider {
@@ -109,8 +104,6 @@ pub struct DnsSettings {
 pub struct RoutingSettings {
     pub mode: RouteMode,
     pub bypass_lan: bool,
-    /// Whether IPv6 goes through the tunnel. Off by default, since many servers have no IPv6: the tunnel is
-    /// then IPv4 only and no IPv6 addresses are handed out.
     pub ipv6: bool,
     pub final_action: Action,
     pub rules: Vec<Rule>,
@@ -137,9 +130,6 @@ impl Default for RoutingSettings {
     }
 }
 
-/// How much sing-box writes to its log. Anything above `Errors` lists the sites that were visited
-/// (checked against sing-box 1.14: `info` and `debug` log every connection's destination; `warn`
-/// only the ones that failed).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
@@ -235,8 +225,6 @@ pub struct ReliabilitySettings {
     pub watchdog: bool,
     pub kill_switch: bool,
     pub hotkey: bool,
-    /// Protect the local proxy with a login (user `kage`). Off by default so Proxy Only mode
-    /// keeps working for apps that cannot send a login.
     pub proxy_auth: bool,
     pub proxy_password: String,
     /// Set the macOS system proxy while connected in Proxy Only mode; see `sysproxy`.
@@ -286,21 +274,13 @@ pub struct Subscription {
     pub last_updated: u64,
     pub last_error: Option<String>,
     pub user_info: Option<UserInfo>,
-    /// The expiry date the last expiry notice was for, and which one it was (1 soon, 2 expired),
-    /// so each notice appears once per date instead of on every refresh.
     pub notified_expire: u64,
     pub notified_stage: u8,
     /// When the last refresh was tried (successful or not), and how many in a row failed.
     pub last_attempt: u64,
     pub failures: u32,
-    /// Sent instead of the app's own user agent. Providers choose the list format, or whether to
-    /// answer at all, by the client name.
     pub user_agent: Option<String>,
-    /// Send this Mac's device ID with each refresh, for providers that limit how many devices can
-    /// use one subscription. Off unless the user turns it on.
     pub send_device_id: bool,
-    /// The data warning last shown for the provider's allowance (1 at 90 percent, 2 used up), so
-    /// each is shown once; it drops back to 0 when a new period starts.
     pub notified_quota: u8,
 }
 

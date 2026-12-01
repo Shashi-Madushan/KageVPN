@@ -28,7 +28,6 @@ class Feedback {
 
 	close() {
 		this.open = false;
-		// A finished send starts the next time with an empty form.
 		if (this.sent) this.reset();
 	}
 

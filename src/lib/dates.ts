@@ -4,17 +4,6 @@ const DAY = 86400;
 
 export type Preset = 'today' | 'yesterday' | 'week' | 'month30' | 'thisMonth' | 'lastMonth' | 'cycle' | 'custom';
 
-export const PRESETS: { value: Preset; label: string }[] = [
-	{ value: 'today', label: 'Today' },
-	{ value: 'yesterday', label: 'Yesterday' },
-	{ value: 'week', label: 'Last 7 days' },
-	{ value: 'month30', label: 'Last 30 days' },
-	{ value: 'thisMonth', label: 'This month' },
-	{ value: 'lastMonth', label: 'Last month' },
-	{ value: 'cycle', label: 'Billing cycle' },
-	{ value: 'custom', label: 'Custom' }
-];
-
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
 const seconds = (d: Date) => Math.floor(d.getTime() / 1000);

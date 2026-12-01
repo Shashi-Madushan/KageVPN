@@ -11,12 +11,7 @@ use crate::applog;
 use crate::state::AppState;
 
 const CAPACITY: usize = 2000;
-/// A sing-box log past this size is set aside and restarted. At debug level it grows by several
-/// megabytes an hour, and nothing else shrinks it while a connection stays up.
 const MAX_LOG_BYTES: u64 = 20 * 1024 * 1024;
-/// The most of the file read in one poll. After a restart, or a burst, the log can hold tens of
-/// megabytes; turning all of it into lines at once would spike memory, and only the newest lines
-/// are shown anyway.
 const MAX_READ_PER_POLL: u64 = 2 * 1024 * 1024;
 /// A line longer than this without an end is not a log line; it is dropped instead of kept growing.
 const MAX_PENDING_BYTES: usize = 256 * 1024;
@@ -125,21 +120,14 @@ impl LogBuffer {
     }
 }
 
-/// Keeps the log from growing for as long as a connection lives: past `cap` bytes the file is
-/// copied to `<name>.log.prev` and emptied. sing-box opens it for appending, so it simply carries
-/// on writing at the new start. Returns whether the file was restarted.
 pub fn trim_if_large(path: &std::path::Path, cap: u64) -> bool {
     if !std::fs::metadata(path).is_ok_and(|m| m.len() > cap) {
         return false;
     }
-    // Keep the newest run as evidence. Emptying the file matters more than the copy, so a full
-    // disk (where the copy fails) still gets its space back.
     let _ = std::fs::copy(path, path.with_extension("log.prev"));
     std::fs::OpenOptions::new().write(true).open(path).and_then(|file| file.set_len(0)).is_ok()
 }
 
-/// Empties the log and the copy of the previous run. The file is truncated rather than removed so
-/// that the tailer, and a root-owned sing-box that may still hold it open, carry on working.
 pub fn erase_files(path: &std::path::Path) {
     let _ = std::fs::remove_file(path.with_extension("log.prev"));
     let _ = std::fs::OpenOptions::new().write(true).open(path).and_then(|file| file.set_len(0));
@@ -179,8 +167,6 @@ pub fn spawn_tailer(app: AppHandle) {
     });
 }
 
-/// Keeps every warning and error plus the newest lines, up to `cap` of the rest; returns how many
-/// lines were dropped. A burst of per-connection INFO lines would otherwise flood the UI.
 fn cap_lines(lines: Vec<LogLine>, cap: usize) -> (Vec<LogLine>, usize) {
     if lines.len() <= cap {
         return (lines, 0);
@@ -211,7 +197,6 @@ fn read_new_lines(path: &std::path::Path, offset: &mut u64, pending: &mut String
         return Vec::new();
     }
 
-    // Older lines than the newest `MAX_READ_PER_POLL` bytes are skipped.
     if len - *offset > MAX_READ_PER_POLL {
         *offset = len - MAX_READ_PER_POLL;
         pending.clear();

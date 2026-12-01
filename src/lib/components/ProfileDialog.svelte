@@ -15,8 +15,6 @@
 	let lists = $state<Record<string, string>>({});
 	let error = $state<string | null>(null);
 	let saving = $state(false);
-	/** The port the current protocol's blank server came with, so switching protocol moves an
-	 * untouched port to the new protocol's default (SSH uses 22) but keeps one the user typed. */
 	let blankPort = $state<number | null>(null);
 
 	const creating = $derived(!draft.id);
@@ -39,7 +37,6 @@
 		error = null;
 	}
 
-	// Load the form only when a different server is opened, never when the user edits it.
 	$effect(() => {
 		const source = profile;
 		if (!source) return;
@@ -177,7 +174,6 @@
 						{#if creating}
 							<div class="field">
 								<span class="field-label">Protocol</span>
-								<!-- Eight protocols no longer fit in one row of buttons. -->
 								<Select options={protocolOptions} value={draft.protocol} label="Protocol" grow onchange={switchProtocol} />
 							</div>
 						{/if}

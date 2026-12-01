@@ -1,7 +1,3 @@
-//! What Windows says about its network adapters, for the network watcher and for telling networks
-//! apart: one `GetAdaptersAddresses` read turned into plain values, and the gateway's hardware
-//! address from the neighbour table.
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use windows_sys::Win32::NetworkManagement::IpHelper::{
@@ -12,8 +8,6 @@ use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6};
 
 const ERROR_BUFFER_OVERFLOW: u32 = 111;
-/// Loopback (24), virtual adapters such as Wintun, which the VPN's own tunnel uses (53), and tunnels
-/// (131) say nothing about how the PC reaches the internet.
 const VIRTUAL_TYPES: [u32; 3] = [24, 53, 131];
 
 pub struct Adapter {
@@ -30,7 +24,6 @@ pub fn adapters() -> Vec<Adapter> {
     let mut size: u32 = 16 * 1024;
     let mut buffer: Vec<u64> = Vec::new();
     let mut read = false;
-    // The list can grow between the size query and the read, so the call is retried with the size it asks for.
     for _ in 0..3 {
         buffer = vec![0u64; (size as usize).div_ceil(8)];
         // SAFETY: the buffer is `size` bytes, 8-byte aligned, and the call writes only within it.

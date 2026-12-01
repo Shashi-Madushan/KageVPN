@@ -64,7 +64,6 @@
 
 	function onProgress(event: SpeedProgress) {
 		if (live && live.phase !== event.phase) {
-			// A phase just finished: show its average right away, the exact figure arrives at the end.
 			if (live.phase === 'download') partial.down = mean(samples.slice(Math.floor(samples.length * 0.2)));
 			samples = [];
 		}

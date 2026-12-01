@@ -89,8 +89,6 @@ pub struct TopRow {
     pub down: u64,
 }
 
-/// The earliest and latest time a query may name (1970 and 2100). The page chooses the range, and a
-/// value near the ends of what a calendar can hold makes date arithmetic panic, which ends the app.
 const MIN_TIME: i64 = 0;
 const MAX_TIME: i64 = 4_102_444_800;
 

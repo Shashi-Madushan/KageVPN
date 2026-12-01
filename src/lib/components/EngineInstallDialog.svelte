@@ -9,7 +9,6 @@
 	let looking = $state(false);
 	let error = $state<string | null>(null);
 
-	// Look up the newest stable release when the prompt opens so the user sees what they approve.
 	$effect(() => {
 		if (!open || core.releases.length || looking) return;
 		looking = true;

@@ -64,7 +64,6 @@
 	let page = $state<Page>('home');
 
 	function onkeydown(e: KeyboardEvent) {
-		// Cmd on a Mac, Ctrl on Windows (where Cmd does not exist and the Windows key belongs to the system).
 		if (!(platform.isMac ? e.metaKey || e.ctrlKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
 		const next = pageForKey(e.key);
 		if (next) {
@@ -85,7 +84,6 @@
 		if (app.pendingImport) page = 'profiles';
 	});
 
-	// First launch with nothing set up: show the tour once. Existing users are marked as seen.
 	$effect(() => {
 		if (!app.loaded || onboarding.seen) return;
 		if (app.profiles.length === 0) onboarding.show();
@@ -111,7 +109,6 @@
 <svelte:window {onkeydown} />
 
 <div class="app" class:windows={platform.isWindows}>
-	<!-- The window has no native title bar, so this strip is what drags it and zooms it on double-click. -->
 	<div class="titlebar" data-tauri-drag-region>{#if platform.isWindows}<span class="app-name">{app.info.name}</span>{/if}</div>
 	{#if platform.isWindows}<WindowControls />{/if}
 	<aside data-tauri-drag-region>
@@ -199,7 +196,6 @@
 		height: 44px;
 		z-index: 1;
 	}
-	/* Windows: the app's name sits at the left of the title strip, as in other Windows apps. */
 	.app-name {
 		position: absolute;
 		left: 14px;
@@ -209,8 +205,6 @@
 		color: var(--fg-muted);
 		pointer-events: none;
 	}
-	/* Windows: no window buttons on the left, but the strip is still there; and the header's buttons
-	   keep clear of minimize, maximize and close on the right. */
 	.windows .titlebar {
 		height: 32px;
 	}
@@ -220,7 +214,6 @@
 	.windows header {
 		padding-top: 36px;
 	}
-	/* Let presses on the title text fall through to the drag strip beneath it. */
 	.titles {
 		pointer-events: none;
 	}
@@ -251,20 +244,16 @@
 		border-left: 1px solid var(--hairline);
 	}
 	@media (max-width: 759px) {
-		/* The icon rail is too narrow for a wordmark. */
 		.brand {
 			display: none;
 		}
 		.app {
-			/* Wide enough to hold the macOS window buttons, which end about 66px from the edge. */
 			grid-template-columns: var(--rail-w) minmax(0, 1fr);
 		}
 	}
 	header {
 		padding: 14px var(--page-pad) 6px;
 		width: 100%;
-		/* The padding sits inside this box, so add it to the limit: the title and buttons then line
-		   up with the cards below, which are --content-max wide inside main's own padding. */
 		max-width: calc(var(--content-max) + 2 * var(--page-pad));
 		margin-inline: auto;
 		flex: none;

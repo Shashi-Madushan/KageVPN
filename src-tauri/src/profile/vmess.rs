@@ -140,8 +140,6 @@ impl ProtocolDef for Vmess {
     }
 }
 
-/// Reads the v2rayN share format: `vmess://` followed by base64 of a JSON object. Numbers
-/// are often written as text, so both forms are accepted.
 fn parse(link: &str) -> Result<Profile> {
     let body = link.trim().get(8..).filter(|_| link.trim().get(..8).is_some_and(|s| s.eq_ignore_ascii_case("vmess://")));
     let body = body.ok_or_else(|| invalid("not a vmess:// link"))?;
@@ -168,7 +166,6 @@ fn parse(link: &str) -> Result<Profile> {
     };
     let path = text("path");
     let transport = match kind {
-        // v2rayN keeps a gRPC service name in the path field.
         TransportKind::Grpc => Transport { kind, service_name: path, ..Transport::default() },
         _ => Transport { kind, path, host: text("host"), service_name: None },
     };

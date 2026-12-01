@@ -29,7 +29,6 @@
 	/** A Clash or sing-box configuration file. The backend reads the servers out of it. */
 	const wireGuardFile = $derived(isWireGuardFile(text));
 	const isConfig = $derived(/^proxies:/m.test(text) || /^\s*\{[\s\S]*"(outbounds|endpoints)"\s*:/.test(text) || wireGuardFile);
-	/** A dropped file and the text it held: its name names a WireGuard server, until the text is edited. */
 	let dropped = $state<{ name: string; text: string } | null>(null);
 	const ready = $derived(found > 0 || isConfig);
 	const address = $derived(found === 0 && !isConfig ? webAddress(text) : null);
@@ -44,14 +43,11 @@
 		}
 	});
 
-	// The app's clipboard plugin reads silently. The web clipboard API makes macOS show a
-	// floating "Paste" bubble over the button every time this dialog opens.
 	async function pasteFromClipboard() {
 		try {
 			const clip = ((await readText()) ?? '').trim();
 			if (protocols.hasLink(clip)) text = clip;
 		} catch {
-			// clipboard access can be denied; the user can paste manually
 		}
 	}
 

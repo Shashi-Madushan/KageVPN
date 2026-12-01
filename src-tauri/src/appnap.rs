@@ -1,7 +1,3 @@
-//! Keeps macOS from napping the app while the VPN is connected. App Nap throttles the timers of a
-//! menu-bar app whose windows are hidden, which delays the health check and the reconnect logic
-//! exactly when they matter. The assertion allows the Mac itself to sleep.
-
 use std::sync::Mutex;
 
 #[cfg(target_os = "macos")]

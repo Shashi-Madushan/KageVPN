@@ -83,15 +83,11 @@ pub fn run_service() -> Result<(), String> {
 }
 
 pub fn run() {
-    // The guard that puts the Windows proxy settings back if the app dies runs as this same program.
     #[cfg(windows)]
     if sysproxy::run_guard_if_asked() {
         return;
     }
     let builder = tauri::Builder::default();
-    // On Windows a link or a second launch starts another copy of the program; this hands its
-    // `kagevpn://` link to the copy already running (the deep-link feature) and shows its window.
-    // It has to be the first plugin.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
         if !argv.iter().any(|arg| arg.starts_with("kagevpn:")) {
@@ -148,7 +144,6 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window destroys it (and its WebView); the tray recreates it.
             tray::handle_window_event(window, event);
             match event {
                 tauri::WindowEvent::CloseRequested { .. } => applog::info(format!("window '{}' close requested", window.label())),
@@ -173,7 +168,6 @@ pub fn run() {
             commands::duplicate_profile,
             commands::set_favorite,
             commands::set_group,
-            commands::reorder_profiles,
             commands::profile_link,
             commands::profile_qr,
             commands::set_auto,
@@ -263,7 +257,6 @@ pub fn run() {
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
     app.run(|app, event| match event {
-        // The app lives in the menu bar: destroying the last window must not quit it.
         tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
         tauri::RunEvent::ExitRequested { code, .. } => applog::info(format!("exit requested (code {code:?})")),
         tauri::RunEvent::Exit => {
@@ -295,7 +288,6 @@ fn auto_connect(app: &tauri::AppHandle) {
 }
 
 fn register_deep_links(app: &tauri::AppHandle) {
-    // The installer registers the scheme on Windows; a development build registers it itself.
     #[cfg(all(windows, debug_assertions))]
     let _ = app.deep_link().register_all();
     let handle = app.clone();

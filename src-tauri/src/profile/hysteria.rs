@@ -1,6 +1,3 @@
-//! Hysteria (version 1). Superseded by Hysteria2 upstream, but providers still hand it out and
-//! sing-box still runs it.
-
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
@@ -50,8 +47,6 @@ impl Default for HysteriaSettings {
     }
 }
 
-/// A speed written as a number or as text such as "100", "100 Mbps" or "1 Gbps". Anything
-/// unreadable becomes 0, which `validate` rejects with a message.
 fn speed<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<u32, D::Error> {
     Ok(match Value::deserialize(deserializer)? {
         Value::Number(n) => n.as_u64().map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
@@ -121,7 +116,6 @@ impl ProtocolDef for Hysteria {
     }
 
     fn outbound(&self, profile: &Profile) -> Value {
-        // QUIC carries its own transport, and browser fingerprints and Reality do not apply to it.
         let settings: HysteriaSettings = profile.settings_as().unwrap_or_default();
         let mut outbound = json!({
             "type": "hysteria",
@@ -231,7 +225,6 @@ fn parse(link: &str) -> Result<Profile> {
     let up_mbps = speed_of(&["upmbps", "up"], DEFAULT_UP_MBPS, "upload")?;
     let down_mbps = speed_of(&["downmbps", "down"], DEFAULT_DOWN_MBPS, "download")?;
 
-    // QUIC has no browser fingerprint, so only the name, ALPN and insecure flag carry over.
     let mut tls = Tls { fingerprint: None, ..common::tls_of(&params) };
     if tls.alpn.is_empty() {
         tls.alpn = vec![DEFAULT_ALPN.into()];

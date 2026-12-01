@@ -18,8 +18,6 @@ pub struct AppState {
     pub traffic: Mutex<TrafficState>,
     pub downloads: Downloads,
     pub stopping: AtomicBool,
-    /// Set when the user disconnects while the connection is still starting; `launch` stops at its
-    /// next checkpoint.
     pub cancel_connect: AtomicBool,
     /// When the app last asked sing-box to stop, so the next connect can wait for the port to free.
     pub stop_requested_at: Mutex<Option<std::time::Instant>>,
@@ -28,8 +26,6 @@ pub struct AppState {
     pub reconnecting: AtomicBool,
     /// The reconnect loop gave up while the network was down; it starts again when the network returns.
     pub reconnect_waiting: AtomicBool,
-    /// Counts the times the user connected or disconnected by hand. A reconnect in flight compares
-    /// it with the value it started under and stands down when it changed.
     pub manual_actions: AtomicU64,
     pub clash_secret: Mutex<Option<String>>,
     pub usage: UsageState,

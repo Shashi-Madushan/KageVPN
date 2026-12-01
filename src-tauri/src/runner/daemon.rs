@@ -1,9 +1,3 @@
-//! The optional root service: a launchd daemon that runs `helper.sh` as root, so TUN mode never
-//! asks for the administrator password again. Installing and removing it takes one prompt each.
-//! The script and the sing-box copy it runs live in root-owned folders, so a process running as the
-//! user cannot replace what runs as root. The app talks to it with the same `helper.start` /
-//! `stop` / `child.pid` files the per-launch helper uses.
-
 use std::path::{Path, PathBuf};
 
 use std::sync::atomic::AtomicBool;
@@ -31,9 +25,6 @@ pub fn binary_current(binary: &Path) -> bool {
     ours.len() == theirs.len() && ours.modified().ok() == theirs.modified().ok()
 }
 
-/// Whether the installed service runs the same script this version of the app ships. An app update
-/// that changes the script (a fix, a new kill-switch rule) would otherwise never reach a service
-/// installed earlier, and the two would drift apart without anyone noticing.
 pub fn script_current() -> bool {
     script_matches(Path::new(SCRIPT))
 }
@@ -42,18 +33,12 @@ fn script_matches(installed: &Path) -> bool {
     std::fs::read(installed).is_ok_and(|bytes| bytes == HELPER.as_bytes())
 }
 
-/// Installs (or refreshes) the service for `binary`, starting it with launchd.
-/// `cancel` ends the password prompt early when the user stops connecting meanwhile.
 pub async fn install(paths: &AppPaths, binary: &Path, cancel: Option<&AtomicBool>) -> Result<()> {
-    // What the app looked at is what root installs: the copy is checked against this digest before
-    // anything that is running is touched.
     let digest = super::digest_of(binary).await?;
     let commands = install_commands(&plist(paths), binary, &digest);
     run_admin_script_until(&commands.join("; "), INSTALL_PROMPT, cancel).await.map(|_| ())
 }
 
-/// The shell lines, run as root, that install or refresh the service. The engine is copied and
-/// verified first, so a failed check leaves the service that is running exactly as it was.
 pub(super) fn install_commands(plist: &str, binary: &Path, digest: &str) -> Vec<String> {
     let staged = format!("{BIN}.new");
     vec![
@@ -119,8 +104,6 @@ mod tests {
 
     #[test]
     fn the_install_command_writes_the_script_byte_for_byte() {
-        // `script_current` relies on the root copy being identical, so the quoting used to write it
-        // must survive apostrophes, quotes and newlines.
         let dir = std::env::temp_dir().join(format!("kage-script-quote-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let target = dir.join("written.sh");

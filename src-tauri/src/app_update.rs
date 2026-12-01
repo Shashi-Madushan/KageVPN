@@ -1,8 +1,3 @@
-//! Updates for the app itself. The feed URL and signing key come from `app_config.rs`; with
-//! either unset nothing here does anything. Updates download through the shared download
-//! manager, are signature-checked by the updater plugin, and never restart the app on their
-//! own: the user chooses when, because a restart ends a live VPN connection.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,8 +15,6 @@ use crate::state::AppState;
 
 const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 const CANCEL_POLL: Duration = Duration::from_millis(150);
-/// How long the update check may take. The download itself has no time limit in the updater
-/// plugin, so `install` watches for a stall instead.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a download may go without receiving a single byte before it is given up on.
 const STALL_AFTER: Duration = Duration::from_secs(30);
@@ -46,7 +39,6 @@ fn configured() -> Option<(&'static str, &'static str)> {
 
 fn failure(e: tauri_plugin_updater::Error) -> AppError {
     match e {
-        // The feed answered with nothing usable: no release has been published yet.
         tauri_plugin_updater::Error::ReleaseNotFound => {
             AppError::Launch("update check failed: no published release was found at the update address yet".into())
         }
@@ -58,8 +50,6 @@ fn build_updater<R: Runtime>(app: &AppHandle<R>, feed: &str, key: &str) -> Resul
     build_updater_via(app, feed, key, None)
 }
 
-/// With a `proxy` the check and the download both go through it (the updater hands the proxy to
-/// the `Update` it finds).
 fn build_updater_via<R: Runtime>(app: &AppHandle<R>, feed: &str, key: &str, proxy: Option<&str>) -> Result<Updater> {
     let feed = feed.parse().map_err(|_| AppError::Invalid("the update feed address is not valid".into()))?;
     let mut builder = app.updater_builder().endpoints(vec![feed]).map_err(failure)?.pubkey(key).timeout(CHECK_TIMEOUT);
@@ -69,8 +59,6 @@ fn build_updater_via<R: Runtime>(app: &AppHandle<R>, feed: &str, key: &str, prox
     builder.build().map_err(failure)
 }
 
-/// Checks through the tunnel while connected, so a network that blocks GitHub does not matter,
-/// and falls back to a direct request when that fails.
 async fn check_for_update(app: &AppHandle) -> Result<Option<Update>> {
     let (feed, key) = configured().ok_or_else(|| AppError::Invalid("app updates are not set up in this build".into()))?;
     if let Some(proxy) = crate::session::tunnel_proxy(app) {
@@ -115,7 +103,6 @@ impl DownloadProvider for AppProvider {
 
     async fn install(&self, _app: &AppHandle, release: &Update, reporter: &Reporter) -> Result<()> {
         let started = Instant::now();
-        // Milliseconds after `started` at which the last bytes arrived.
         let last_progress = Arc::new(AtomicU64::new(0));
         let progress = last_progress.clone();
         let mut received = 0u64;
@@ -127,7 +114,6 @@ impl DownloadProvider for AppProvider {
             },
             || reporter.report(Stage::Verify, 0, 0),
         );
-        // Ends the download when the user cancels or nothing has arrived for `STALL_AFTER`.
         let watchdog = async {
             loop {
                 sleep(CANCEL_POLL).await;
@@ -140,7 +126,6 @@ impl DownloadProvider for AppProvider {
                 }
             }
         };
-        // Dropping the download future when the watchdog fires stops the transfer.
         let bytes = tokio::select! {
             result = download => result.map_err(|e| AppError::Launch(format!("update download failed: {e}")))?,
             error = watchdog => return Err(error),
@@ -164,8 +149,6 @@ fn stamp_check(state: &AppState) {
     let _ = store.set_app_update(settings);
 }
 
-/// Checks once a day at launch. "Ask" announces; "Automatic" downloads and installs, leaving
-/// the restart to the user.
 pub fn spawn_background_check(app: AppHandle) {
     if configured().is_none() {
         return;
@@ -225,8 +208,6 @@ pub fn set_app_update_policy(state: State<AppState>, policy: UpdatePolicy) -> Re
     store.set_app_update(settings)
 }
 
-/// Restarts into the installed update. A live connection is only ended when `force` says the
-/// user agreed, because the VPN stops with the app.
 #[tauri::command]
 pub fn app_restart(app: AppHandle, state: State<AppState>, force: bool) -> Result<()> {
     if !force && state.status.lock().unwrap().state != Conn::Disconnected {

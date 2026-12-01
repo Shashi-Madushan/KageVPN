@@ -1,10 +1,3 @@
-//! The app's own diagnostic log (`app.log` in the data folder; sing-box keeps its own).
-//!
-//! It records the moments that explain a restart or a dropped tunnel: start and exit, panics,
-//! connect/disconnect decisions, network changes, and a resource sample every 30 seconds. Lines
-//! are rare by design (never one per connection), the file is capped, and a failure to write
-//! is ignored so logging can never take the app down.
-
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -22,8 +15,6 @@ struct Sink {
 
 static SINK: Mutex<Option<Sink>> = Mutex::new(None);
 
-/// Opens the log, notes whether the previous run ended without a clean exit, and installs the
-/// panic hook. Call once, first thing at startup.
 pub fn init(dir: &Path) {
     let path = dir.join(FILE);
     let written = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -90,8 +81,6 @@ fn rotate(sink: &mut Sink) {
     }
 }
 
-/// With `panic = "abort"` a panic anywhere ends the whole app, so the message and location are
-/// written before the process goes.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

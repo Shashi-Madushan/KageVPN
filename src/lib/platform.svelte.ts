@@ -8,7 +8,6 @@ function guess(): Platform {
 		: { os: 'macos', tun: true, killSwitch: true, rootService: true, systemProxy: true, appNap: true, speedInTray: true };
 }
 
-/** The OS the app runs on and what works there. Components read this instead of checking the user agent. */
 class PlatformStore {
 	info = $state<Platform>(guess());
 	isMac = $derived(this.info.os === 'macos');
@@ -21,7 +20,6 @@ class PlatformStore {
 	/** Where the app's icon lives. */
 	trayName = $derived(this.info.os === 'macos' ? 'menu bar' : 'system tray');
 
-	/** A global shortcut as the user reads it: `CommandOrControl+Alt+K` is "⌘ ⌥ K" on a Mac, "Ctrl Alt K" on Windows. */
 	shortcut(accelerator: string): string {
 		const mac = this.info.os === 'macos';
 		return accelerator
@@ -34,7 +32,6 @@ class PlatformStore {
 		try {
 			this.info = await api.platform();
 		} catch {
-			// an older backend or the browser preview: keep the guess
 		}
 		document.documentElement.dataset.os = this.info.os;
 	}

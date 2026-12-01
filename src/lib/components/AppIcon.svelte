@@ -8,7 +8,6 @@
 		if (!found) {
 			found = api.appIcon(path).catch(() => null);
 			cache.set(path, found);
-			// Only a found icon is kept; a miss or error is asked again next time the row shows.
 			found.then((u) => {
 				if (!u && cache.get(path) === found) cache.delete(path);
 			});
@@ -18,7 +17,6 @@
 </script>
 
 <script lang="ts">
-	/** An installed app's real icon, loaded when it scrolls into view; its initial until then or without one. */
 	let { path, name, size = 28 }: { path: string; name: string; size?: number } = $props();
 
 	let url = $state<string | null>(null);

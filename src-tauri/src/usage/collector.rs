@@ -103,8 +103,6 @@ impl UsageState {
     }
 }
 
-/// Polls the connection table and attributes byte deltas to apps and domains.
-/// These figures are estimates: bytes of connections that closed between polls are missed.
 pub fn spawn_connection_poll(app: AppHandle, pid: u32) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
@@ -118,7 +116,6 @@ pub fn spawn_connection_poll(app: AppHandle, pid: u32) {
             let settings = state.store.lock().unwrap().usage_settings();
             let counting = settings.record_apps && !settings.paused;
             if settings.paused || !(settings.record_apps || settings.record_domains) {
-                // Nothing is counted, but a cap whose period ended must still start over.
                 super::caps::tick(&app, &HashMap::new(), false);
                 continue;
             }

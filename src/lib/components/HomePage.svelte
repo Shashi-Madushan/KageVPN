@@ -27,7 +27,6 @@
 	import Sparkline from './Sparkline.svelte';
 	import type { Page } from './Sidebar.svelte';
 
-
 	onMount(() => caps.use());
 	let { onnavigate }: { onnavigate: (page: Page) => void } = $props();
 
@@ -195,7 +194,6 @@
 	</div>
 
 	<div class="top">
-		<!-- Connection -->
 		<section class="hero card {app.disconnecting ? 'connecting' : app.tunnelDown ? 'down' : app.verifying ? 'connecting' : app.status.state}" class:on={app.connected}>
 			<MascotButton size={88} />
 			<div class="hero-text">
@@ -380,7 +378,6 @@
 		border-color: var(--accent);
 		color: white;
 	}
-	/* Connection card */
 	.hero {
 		display: flex;
 		align-items: center;
@@ -512,7 +509,6 @@
 	.controls :global(.segmented button) {
 		padding: 5px 10px;
 	}
-	/* Traffic */
 	.traffic {
 		padding: 12px 16px 10px;
 		display: flex;

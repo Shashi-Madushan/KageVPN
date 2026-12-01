@@ -1,8 +1,3 @@
-//! The apps installed on this PC, for picking one in a routing rule. They come from the uninstall
-//! entries Windows keeps for every installed program (per machine, per user, and 32-bit ones). An
-//! app is matched by the folder its program is in, so its helpers in the same folder count too.
-//! Microsoft Store apps keep no such entry and are not listed; a process-name rule covers them.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -86,8 +81,6 @@ fn program_in(folder: &Path, app_name: &str) -> Option<PathBuf> {
         .or_else(|| (exes.len() == 1).then(|| exes[0].clone()))
 }
 
-/// The app's icon as a small `data:` PNG, made once and kept in `cache`. `None` when it cannot be read;
-/// the caller shows the app's initial instead.
 pub fn icon_data_url(folder: &Path, cache: &Path) -> Option<String> {
     let key = folder.to_string_lossy().to_lowercase();
     let cached = cache.join(format!("{:016x}.png", fnv(&key)));
@@ -162,7 +155,6 @@ fn icon_pixels(exe: &Path) -> Option<(u32, u32, Vec<u8>)> {
                 for (i, px) in bgra.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                     px.swap(0, 2);
                     if !has_alpha {
-                        // A black mask pixel is part of the icon, a white one is see-through.
                         px[3] = match &mask {
                             Some(m) if m[i * 4] != 0 => 0,
                             _ => 255,

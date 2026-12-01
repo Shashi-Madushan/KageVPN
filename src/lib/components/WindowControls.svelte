@@ -2,8 +2,6 @@
 	import { onMount } from 'svelte';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 
-	// Windows draws no title bar for this window, so the app provides the three standard buttons,
-	// sized and coloured like Windows 11's own. The glyphs come from the system icon font.
 	const win = getCurrentWindow();
 	let maximized = $state(false);
 

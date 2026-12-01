@@ -8,7 +8,6 @@
 		return cache;
 	}
 
-	/** "Slack" for `/Applications/Slack.app`, or the folder name for a Windows app (`C:\\Program Files\\Slack`). */
 	export function appLabel(path: string): string {
 		return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.replace(/\.app$/i, '') || path;
 	}
@@ -34,7 +33,6 @@
 		loading = false;
 	});
 
-	// Show the chosen app's name rather than its path.
 	$effect(() => {
 		if (!open) query = value ? (apps.find((a) => a.path === value)?.name ?? appLabel(value)) : '';
 	});

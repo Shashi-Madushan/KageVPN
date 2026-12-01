@@ -1,10 +1,3 @@
-//! The server addresses the kill switch keeps reachable while it blocks everything else.
-//!
-//! A server name can resolve to different addresses over time (CDN-fronted hosts rotate them), and
-//! the block cannot resolve names itself. So the app looks the names up on every connect and every
-//! few minutes while connected, remembers the last few answers per server, and writes the union to
-//! `<data dir>/allow`, which the root helper reads when it puts the block up.
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -25,8 +18,6 @@ pub struct History {
 }
 
 impl History {
-    /// Keeps `addresses` as the newest answer for `server`. An empty answer (the lookup failed or
-    /// was blocked) changes nothing, so the addresses known so far stay allowed.
     pub fn record(&mut self, server: &str, mut addresses: Vec<String>) {
         if addresses.is_empty() {
             return;
@@ -69,10 +60,6 @@ pub fn known(server: &str) -> Vec<String> {
     guard.as_ref().map(|c| c.history.addresses(&[server.to_string()])).unwrap_or_default()
 }
 
-/// Looks the servers up again, remembers the answers, writes `<data dir>/allow` and returns the
-/// addresses as a comma list. With `targets` the set of servers changes to those (a new connect);
-/// without, the servers of the current connection are refreshed. With `lookup` false (the kill
-/// switch is blocking, and DNS with it) nothing is looked up and what is known is returned.
 pub async fn refresh(paths: &AppPaths, targets: Option<Vec<(String, u16)>>, lookup: bool) -> String {
     let targets = {
         let mut guard = CURRENT.lock().unwrap();

@@ -1,7 +1,3 @@
-//! Installing, checking and removing the Kage helper service. Installing and removing need
-//! administrator rights, so each is one PowerShell script run elevated (one UAC prompt). After the
-//! install the signed-in user may start the service without a prompt, so connecting never asks.
-
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -21,8 +17,6 @@ pub fn installed() -> bool {
     open_service(ServiceAccess::QUERY_STATUS).is_ok()
 }
 
-/// Whether the installed service runs this app's copy of `binary` (the engine) and this exe. If
-/// not, the service is installed again, which also updates it after an app update.
 pub fn binary_current(binary: &Path) -> bool {
     let dir = install_dir();
     let recorded = std::fs::read_to_string(dir.join("engine").join("sing-box.sha256")).unwrap_or_default();
@@ -75,8 +69,6 @@ pub fn ensure_running() -> Result<()> {
     Ok(())
 }
 
-/// The error with the Windows reason behind it: `windows-service` itself only says "IO error in
-/// winapi call", and the code and text after it are what say what went wrong.
 fn describe(error: &windows_service::Error) -> String {
     match std::error::Error::source(error) {
         Some(source) => format!("{error}: {source}"),

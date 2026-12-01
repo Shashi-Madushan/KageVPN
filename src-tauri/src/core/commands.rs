@@ -58,9 +58,6 @@ fn active_core(state: &AppState) -> (&'static CoreSpec, CoreSettings) {
     (store.active_core(), store.core_settings())
 }
 
-/// Runs the engine binary twice to read its version, so it must not run on the main thread: a
-/// synchronous command does, and the first launch of a binary after boot can take a second or more
-/// while macOS checks it, freezing the window and the menu bar meanwhile.
 #[tauri::command(async)]
 pub fn core_status(app: AppHandle) -> CoreStatus {
     let state = app.state::<AppState>();
@@ -96,8 +93,6 @@ pub async fn core_check(state: State<'_, AppState>) -> Result<Vec<Release>> {
     Ok(releases)
 }
 
-/// Starts an install on a background task and returns at once. Progress arrives as
-/// `download-progress` events and the outcome as `download-finished`.
 #[tauri::command]
 pub fn core_install_background(app: AppHandle, version: Option<String>, allow_unverified: Option<bool>) -> Result<()> {
     let spec = app.state::<AppState>().store.lock().unwrap().active_core();
@@ -109,7 +104,6 @@ pub fn core_install_background(app: AppHandle, version: Option<String>, allow_un
 pub fn core_use(state: State<AppState>, version: Option<String>) -> Result<()> {
     let (spec, _) = active_core(&state);
     if let Some(version) = &version {
-        // The version names a folder; only a plain version number may.
         if Version::parse(version).is_none() {
             return Err(AppError::Invalid("invalid version".into()));
         }

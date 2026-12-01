@@ -1,7 +1,5 @@
 import type { ProtocolInfo } from './api';
 
-/** The protocols the backend can run, loaded once at startup. The backend owns every detail;
- *  this only answers "which links do we accept" and "what is it called". */
 class Protocols {
 	list = $state<ProtocolInfo[]>([]);
 

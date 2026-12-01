@@ -16,8 +16,6 @@ use crate::{applog, clash, core, crashlog, net, notify, reliability, runner, tra
 
 const READY_ATTEMPTS: u32 = 60;
 const STOP_ATTEMPTS: u32 = 40;
-/// A port still busy within this long of the app stopping sing-box is most likely that same
-/// process finishing up, so the next connect waits for it instead of failing.
 const PORT_WAIT_WINDOW: Duration = Duration::from_secs(60);
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const DROP_GRACE: Duration = Duration::from_millis(1500);
@@ -51,16 +49,10 @@ pub struct Status {
     /// The port of the local proxy while connected; people point apps at it in Proxy Only mode.
     #[serde(default)]
     pub proxy_port: Option<u16>,
-    /// The kill switch is blocking traffic outside the tunnel (while reconnecting, or when the
-    /// tunnel is down). Set from the root helper's marker; see `reliability::spawn_block_watch`.
     #[serde(default)]
     pub blocked: bool,
-    /// A stop was asked for and sing-box has not exited yet. The state stays `Connected` until it
-    /// has, so this is what lets the screens show "Disconnecting…" instead of an unresponsive button.
     #[serde(default)]
     pub disconnecting: bool,
-    /// What Kage did to the macOS proxy settings (Proxy Only mode); kept across runs, since a
-    /// failed restore matters after disconnecting too.
     #[serde(default)]
     pub system_proxy: crate::sysproxy::SystemProxyState,
 }
@@ -82,7 +74,6 @@ pub async fn connect(app: &AppHandle) -> Result<()> {
     };
 
     begin(app, mode)?;
-    // A data-cap period that ended while the VPN was off lifts its block before the configuration is built.
     crate::usage::caps::rollover_all(app);
     applog::info(format!("connect: starting ({mode:?})"));
     let secret = uuid::Uuid::new_v4().to_string();
@@ -98,7 +89,6 @@ pub async fn connect(app: &AppHandle) -> Result<()> {
                 s.proxy_port = Some(config::mixed_port());
             });
             applog::info(format!("connect: up, supervisor pid {pid}"));
-            // Set (or keep, on the new port) or put back the macOS proxy for this run.
             crate::sysproxy::spawn_sync(app.clone());
             watch(app.clone(), pid);
             traffic::spawn(app.clone(), pid, secret);
@@ -107,7 +97,6 @@ pub async fn connect(app: &AppHandle) -> Result<()> {
             if mode == Mode::Tun && state.store.lock().unwrap().reliability().kill_switch {
                 spawn_allow_list_refresh(app.clone(), pid);
             }
-            // Cancelled in the last moments, after the final checkpoint: take it down the usual way.
             if state.cancel_connect.swap(false, Ordering::SeqCst) {
                 let _ = disconnect(app).await;
                 return Err(AppError::Cancelled);
@@ -127,7 +116,6 @@ pub async fn connect(app: &AppHandle) -> Result<()> {
             *state.clash_secret.lock().unwrap() = None;
             note_stop(&state);
             let _ = end_run(app, mode, Ending::Failed);
-            // A reconnect in progress keeps the system proxy; it is put back if it gives up.
             if !state.reconnecting.load(Ordering::SeqCst) {
                 crate::sysproxy::restore_now(app).await;
             }
@@ -158,8 +146,6 @@ fn disconnect_plan(state: State, pid: Option<u32>, disconnecting: bool) -> Plan 
     }
 }
 
-/// Runs `work` until it finishes or the user cancels the connection, whichever comes first, so a
-/// slow step (a port wait, a list download, a lookup) never makes the Cancel button feel dead.
 async fn until_cancelled<T>(cancel: &std::sync::atomic::AtomicBool, work: impl std::future::Future<Output = T>) -> Result<T> {
     tokio::select! {
         value = work => Ok(value),
@@ -180,8 +166,6 @@ fn check_cancelled(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-/// Passes the tunnel's health on to the kill switch: a verified tunnel takes down a block that
-/// was held while it came up, a dead one puts the block up even though sing-box is still running.
 pub fn signal_tunnel(app: &AppHandle, healthy: bool) {
     let state = app.state::<AppState>();
     let kill_switch = state.store.lock().unwrap().reliability().kill_switch;
@@ -192,8 +176,6 @@ pub fn signal_tunnel(app: &AppHandle, healthy: bool) {
     let _ = if healthy { runner::signal_ready(&state.paths) } else { runner::signal_block(&state.paths) };
 }
 
-/// Keeps the kill switch's list of server addresses fresh while connected, so a server name that
-/// starts resolving elsewhere is already allowed when the block has to go up.
 fn spawn_allow_list_refresh(app: AppHandle, pid: u32) {
     tauri::async_runtime::spawn(async move {
         loop {
@@ -218,9 +200,6 @@ pub enum Ending {
     Restart,
 }
 
-/// Whether ending a run should keep the kill-switch block up. A failed first connect releases
-/// it, so a wrong password or a bad config never cuts the user off; a failed *reconnect* and a
-/// restart keep it, because the user was connected a moment ago and expects no leaks.
 pub fn holds_block(ending: Ending, kill_switch: bool, mode: Mode, reconnecting: bool) -> bool {
     kill_switch
         && mode == Mode::Tun
@@ -265,8 +244,6 @@ async fn stop_with(app: &AppHandle, ending: Ending) -> Result<()> {
             return Ok(());
         }
         Plan::WaitForStop => {
-            // A reconnect or a second click lands here: it has to see the connection gone, not
-            // return while the first stop is still waiting for sing-box.
             for _ in 0..STOP_ATTEMPTS {
                 if state.status.lock().unwrap().state == State::Disconnected {
                     break;
@@ -291,7 +268,6 @@ async fn stop_with(app: &AppHandle, ending: Ending) -> Result<()> {
         sleep(POLL_INTERVAL).await;
     }
     finish(app, pid);
-    // A restart keeps the system proxy set for the next run; any other stop puts it back.
     if ending != Ending::Restart {
         crate::sysproxy::restore_now(app).await;
     }
@@ -310,7 +286,6 @@ pub async fn tunnel_lost(app: &AppHandle, pid: u32) {
     let reason = "The tunnel stopped answering while sing-box was still running.";
     crashlog::record(&state.paths.data_dir(), "tunnel lost", reason, &format!("auto-reconnect: {reconnect}\nlast error: {}", state.logs.last_error().unwrap_or_default()));
     notify::send(app, "VPN tunnel dropped", &format!("{reason} {}", if reconnect { "Reconnecting…" } else { "It was disconnected." }));
-    // With a reconnect coming, the kill-switch block stays up in between.
     let _ = if reconnect { disconnect_for_restart(app).await } else { disconnect(app).await };
     if reconnect {
         reliability::spawn_reconnect(app.clone());
@@ -344,8 +319,6 @@ async fn launch(app: &AppHandle, mode: Mode, secret: &str) -> Result<u32> {
         (spec, settings)
     };
     let (binary, source) = core::resolve(paths, spec, &core_settings)?;
-    // Build features of this engine; WireGuard and the QUIC protocols need ones that some builds
-    // lack. Unknown tags leave the decision to `sing-box check`.
     let engine_tags = core::inspect(spec, &binary, source).ok().map(|info| info.tags);
     if let Some(chosen) = state.store.lock().unwrap().active_profile() {
         if let Some(feature) = crate::profile::missing_feature(chosen, engine_tags.as_deref()) {
@@ -353,8 +326,6 @@ async fn launch(app: &AppHandle, mode: Mode, secret: &str) -> Result<u32> {
         }
     }
     check_cancelled(app)?;
-    // A sing-box this app stopped a moment ago can take a few seconds to let go of its port, so
-    // that one is waited for. Any other program holding a port is moved around.
     let just_stopped = state.stop_requested_at.lock().unwrap().is_some_and(|at| at.elapsed() < PORT_WAIT_WINDOW);
     let ports = until_cancelled(&state.cancel_connect, net::choose_ports(just_stopped)).await??;
     if !ports.is_default() {
@@ -362,8 +333,6 @@ async fn launch(app: &AppHandle, mode: Mode, secret: &str) -> Result<u32> {
         notify::send(app, "Using another local port", &format!("Port {} was busy, so the local proxy listens on {}.", config::DEFAULT_MIXED_PORT, ports.mixed));
     }
     config::set_ports(ports.mixed, ports.clash);
-    // With the kill switch holding a block, DNS is blocked too: names cannot be looked up and the
-    // downloads would only time out, so those steps use what is already known and on disk.
     let behind_block = state.blocked.load(Ordering::SeqCst);
     if !state.store.lock().unwrap().auto().enabled {
         let active = state.store.lock().unwrap().active_profile().cloned();
@@ -448,21 +417,14 @@ async fn launch(app: &AppHandle, mode: Mode, secret: &str) -> Result<u32> {
     Ok(pid)
 }
 
-/// Makes sure the country and category lists the routing uses are on disk. A list that is missing
-/// is fetched now (a connection cannot use it otherwise); one that is merely old is refreshed in
-/// the background. A list that cannot be fetched is left out and the user is told, but it never
-/// stops the connection.
 async fn prepare_rule_sets(app: &AppHandle, routing: &crate::settings::RoutingSettings) {
     let dir = app.state::<AppState>().paths.rule_sets_dir();
     let (missing, _) = crate::rulesets::plan(&dir, &crate::rulesets::wanted(routing), crate::rulesets::MAX_AGE);
-    // A list that just failed is not waited for again: reconnect attempts follow each other fast.
     let missing = crate::rulesets::skip_recent_failures(missing);
     if missing.is_empty() {
         return;
     }
     applog::info(format!("downloading {} rule list(s) before connecting", missing.len()));
-    // No tunnel yet, so this is a direct download; lists that fail here are tried again through the
-    // tunnel once it is verified (see `refresh_rule_sets`).
     let fetch = crate::rulesets::Fetch { provider: crate::rulesets::provider_of(routing), proxy: None };
     let failed = crate::rulesets::fetch_all(&dir, missing, &fetch).await;
     for (item, error) in &failed {
@@ -474,16 +436,11 @@ async fn prepare_rule_sets(app: &AppHandle, routing: &crate::settings::RoutingSe
     }
 }
 
-/// The tunnel's local proxy, when connected: downloads made through it do not depend on the
-/// local network letting GitHub through.
 pub fn tunnel_proxy(app: &AppHandle) -> Option<String> {
     let connected = app.state::<AppState>().status.lock().unwrap().state == State::Connected;
     connected.then(config::proxy_url)
 }
 
-/// Once the tunnel is verified: fetches the lists that were left out before connecting, and
-/// refreshes old ones, through the tunnel. A list that was missing cannot apply until the next
-/// connect, so the user is told.
 pub fn spawn_rule_set_refresh(app: AppHandle, pid: u32) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
@@ -592,9 +549,6 @@ fn finish(app: &AppHandle, pid: u32) {
     }
 }
 
-/// The last `count` lines of a text file, or a note when it cannot be read. Only the end of the
-/// file is read: the sing-box log can be many megabytes and this runs at the moment something has
-/// already gone wrong.
 fn tail_of(path: &std::path::Path, count: usize) -> String {
     use std::io::{Read, Seek, SeekFrom};
     const WINDOW: u64 = 256 * 1024;
@@ -621,7 +575,6 @@ pub(crate) fn update(app: &AppHandle, change: impl FnOnce(&mut Status)) {
     change(&mut status);
     status.blocked = state.blocked.load(Ordering::SeqCst);
     status.system_proxy = crate::sysproxy::current(&state);
-    // Timers must not be napped while a tunnel is up; the health and reconnect logic runs on them.
     if status.state == State::Connected {
         crate::appnap::hold();
     } else {

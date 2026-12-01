@@ -5,7 +5,6 @@ import { downloads } from './downloads.svelte';
 import { platform } from './platform.svelte';
 import { compareVersions } from './version';
 
-
 class CoreStore {
 	status = $state<CoreStatus | null>(null);
 	releases = $state<Release[]>([]);

@@ -20,7 +20,6 @@
 	let preview = $state('');
 	let previewError = $state<string | null>(null);
 
-	// Refresh the preview a moment after the draft changes, only while it is visible.
 	$effect(() => {
 		const { input } = feedback;
 		if (!feedback.open || !showPreview) return;

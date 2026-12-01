@@ -1,8 +1,3 @@
-//! Feedback reports: built locally, shown to the user exactly as they will be sent, and posted
-//! to the backend named in `app_config::FEEDBACK_ENDPOINT`. Nothing is sent until the user asks,
-//! and diagnostics are included only when they opt in. Everything that could identify a server
-//! is redacted before the preview is shown.
-
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -102,8 +97,6 @@ pub fn build_report(ctx: Context, input: FeedbackInput, report_id: String, sent_
     Ok(Report { report_id, kind: input.kind, message, contact, app: ctx.app, diagnostics, sent_at })
 }
 
-// ── Redaction ───────────────────────────────────────────────────────────────
-
 /// Replaces anything that could identify the user's servers or machine.
 pub fn redact(text: &str, profiles: &[Profile], home: Option<&str>) -> String {
     let mut out = text.to_string();
@@ -123,7 +116,6 @@ pub fn redact(text: &str, profiles: &[Profile], home: Option<&str>) -> String {
 }
 
 fn replace_ignore_case(text: &str, needle: &str, with: &str) -> String {
-    // ASCII lowercasing keeps byte offsets identical, so matches map back onto `text`.
     let (hay, pat) = (text.to_ascii_lowercase(), needle.to_ascii_lowercase());
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
@@ -152,7 +144,6 @@ fn mask_uuids(text: &str) -> String {
             out.push_str("[uuid]");
             i += 36;
         } else {
-            // copy one whole character, which may be several bytes
             let len = text[i..].chars().next().map_or(1, char::len_utf8);
             out.push_str(&text[i..i + len]);
             i += len;
@@ -201,8 +192,6 @@ fn mask_ips(text: &str) -> String {
     out
 }
 
-// ── Sending ─────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SendResult {
@@ -236,8 +225,6 @@ pub async fn send_report(endpoint: &str, token: Option<&str>, report: &Report) -
     Ok(SendResult { id })
 }
 
-// ── Commands ────────────────────────────────────────────────────────────────
-
 fn text_of<T: Serialize>(value: &T) -> String {
     serde_json::to_value(value).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
@@ -265,7 +252,6 @@ fn gather(state: &AppState) -> Context {
     Context {
         app: AppRef { name: app_config::APP_NAME.into(), version: app_config::APP_VERSION.into() },
         diagnostics: DiagnosticsInfo {
-            // The field keeps its name for the feedback service; a Windows version says so.
             macos: if cfg!(windows) { format!("Windows {}", crate::device::os_version()) } else { crate::device::os_version() },
             arch: std::env::consts::ARCH.into(),
             core: CoreRef { id: spec.id.into(), version: core_version },

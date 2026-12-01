@@ -109,8 +109,6 @@ struct ProxiesResponse {
     proxies: std::collections::HashMap<String, serde_json::Value>,
 }
 
-/// The outbound tags the running engine knows. Servers added after connecting, or beyond the
-/// number a config holds, are not among them and have to be measured some other way.
 pub async fn known_tags(app: &AppHandle) -> Result<std::collections::HashSet<String>> {
     let response = request(app, reqwest::Method::GET, "/proxies")?.send().await?.error_for_status()?;
     Ok(response.json::<ProxiesResponse>().await?.proxies.into_keys().collect())
@@ -143,11 +141,7 @@ pub async fn close_all(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-/// A value placed in a URL path. The ids come from the page, so `/`, `..` and `?` must not be able
-/// to turn one request on the controller into another.
 fn segment(value: &str) -> String {
-    // Letters, digits, `-` and `_` (what ids and tags are made of) stay as they are, because the
-    // controller compares an id as the raw path text. A dot is encoded so `..` can never appear.
     const KEEP: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'_');
     percent_encoding::utf8_percent_encode(value, KEEP).to_string()
 }

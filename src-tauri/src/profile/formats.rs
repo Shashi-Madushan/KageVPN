@@ -1,8 +1,3 @@
-//! Server lists written as configuration files instead of share links: sing-box JSON (its
-//! `outbounds`) and Clash or Clash Meta YAML (its `proxies`). Providers hand these out as
-//! subscriptions and people drop them into the import box. Each server is rewritten as the share
-//! link its protocol already reads, so parsing, checks and defaults stay in one place per protocol.
-
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
@@ -13,8 +8,6 @@ use super::common::format_host;
 /// Everything but the characters a URL never needs to escape, so a UUID stays readable.
 const USERINFO: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 
-/// One entry of a configuration file, in file order: a server as `(name, share link)`, or why it
-/// was left out.
 pub type Found = std::result::Result<(String, String), String>;
 
 /// The servers in `text` when it is a sing-box or Clash configuration file, `None` otherwise.
@@ -22,7 +15,6 @@ pub fn extract(text: &str) -> Option<Vec<Found>> {
     let text = text.trim_start_matches('\u{feff}').trim();
     if text.starts_with('{') {
         let value: Value = serde_json::from_str(text).ok()?;
-        // WireGuard sits in `endpoints` since sing-box 1.11.
         let list = |key: &str| value.get(key).and_then(Value::as_array).cloned();
         let (outbounds, endpoints) = (list("outbounds"), list("endpoints"));
         if outbounds.is_none() && endpoints.is_none() {
@@ -33,10 +25,8 @@ pub fn extract(text: &str) -> Option<Vec<Found>> {
     }
     if text.lines().any(|line| line.starts_with("proxies:")) {
         let mut document: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).ok()?;
-        // Clash files often share settings between servers with `<<: *anchor`.
         document.apply_merge().ok()?;
         let proxies = document.get("proxies")?.as_sequence()?;
-        // A server whose fields do not map onto JSON (a key that is not text) is skipped by `collect`.
         let entries = proxies.iter().map(|proxy| serde_json::to_value(proxy).unwrap_or(Value::Null));
         return Some(collect(entries, clash));
     }
@@ -60,8 +50,6 @@ fn collect(entries: impl Iterator<Item = Value>, convert: fn(&Map<String, Value>
         })
         .collect()
 }
-
-// ── Reading fields ──────────────────────────────────────────────────────────
 
 fn text(object: &Map<String, Value>, key: &str) -> Option<String> {
     let value = object.get(key)?;
@@ -98,8 +86,6 @@ fn list(object: &Map<String, Value>, key: &str) -> Vec<String> {
 fn port(object: &Map<String, Value>, key: &str) -> Option<u16> {
     text(object, key)?.parse::<u16>().ok().filter(|p| *p != 0)
 }
-
-// ── Writing links ───────────────────────────────────────────────────────────
 
 /// The parts every server shares, read once.
 struct Server {
@@ -227,11 +213,8 @@ fn vmess_link(server: &Server, uuid: &str, alter_id: &str, cipher: &str, tls: &T
     Entry::Link(server.label().to_string(), format!("vmess://{}", STANDARD.encode(description.to_string())))
 }
 
-// ── sing-box ────────────────────────────────────────────────────────────────
-
 fn singbox(outbound: &Map<String, Value>) -> Entry {
     let Some(kind) = text(outbound, "type") else {
-        // Xray writes `protocol` where sing-box writes `type`.
         return if outbound.contains_key("protocol") { Entry::Skip("Xray configuration files are not supported yet".into()) } else { Entry::Ignore };
     };
     if matches!(kind.as_str(), "selector" | "urltest" | "direct" | "block" | "dns") {
@@ -240,7 +223,6 @@ fn singbox(outbound: &Map<String, Value>) -> Entry {
     if kind == "wireguard" {
         return singbox_wireguard(outbound);
     }
-    // Name the type before the address check: an endpoint such as Tailscale has no server field.
     if !matches!(kind.as_str(), "vless" | "vmess" | "trojan" | "shadowsocks" | "hysteria2" | "hysteria" | "tuic" | "ssh") {
         return Entry::Skip(format!("{}: {kind} servers are not supported yet", text(outbound, "tag").unwrap_or_default()));
     }
@@ -318,7 +300,6 @@ fn singbox(outbound: &Map<String, Value>) -> Entry {
             if text(outbound, "private_key_path").is_some() {
                 return server.skip(SSH_KEY_FILE);
             }
-            // sing-box takes the key as one text or as a list of its lines.
             let private_key = match outbound.get("private_key") {
                 Some(Value::Array(lines)) => Some(lines.iter().filter_map(|l| l.as_str()).collect::<Vec<_>>().join("\n")),
                 _ => text(outbound, "private_key"),
@@ -379,8 +360,6 @@ fn singbox_transport(block: Option<&Map<String, Value>>) -> Result<Transport, St
         other => Err(format!("transport '{other}' is not supported")),
     }
 }
-
-// ── Clash and Clash Meta ────────────────────────────────────────────────────
 
 fn clash(proxy: &Map<String, Value>) -> Entry {
     let kind = text(proxy, "type").unwrap_or_default().to_lowercase();
@@ -499,8 +478,6 @@ fn clash(proxy: &Map<String, Value>) -> Entry {
 }
 
 fn clash_tls(proxy: &Map<String, Value>, kind: &str) -> Tls {
-    // Trojan, Hysteria, Hysteria2 and TUIC always use TLS and call the server name `sni`; VLESS and VMess
-    // have a `tls` switch and call it `servername`.
     let always = matches!(kind, "trojan" | "hysteria2" | "hy2" | "hysteria" | "tuic");
     let reality = object(proxy, "reality-opts").map(|r| (text(r, "public-key").unwrap_or_default(), text(r, "short-id").unwrap_or_default()));
     Tls {
@@ -533,13 +510,10 @@ fn clash_transport(proxy: &Map<String, Value>) -> Result<Transport, String> {
     }
 }
 
-// ── Shared by both formats ──────────────────────────────────────────────────
-
 fn shadowsocks_link(server: &Server, method: &str, password: &str) -> Entry {
     if method.is_empty() || password.is_empty() {
         return server.skip("no method or password");
     }
-    // `method:password` written plainly (each part escaped), which the Shadowsocks reader accepts.
     let userinfo = format!("{}:{}", utf8_percent_encode(method, USERINFO), utf8_percent_encode(password, USERINFO));
     let fragment = if server.name.is_empty() { String::new() } else { format!("#{}", utf8_percent_encode(&server.name, NON_ALPHANUMERIC)) };
     Entry::Link(server.label().to_string(), format!("ss://{userinfo}@{}:{}{fragment}", format_host(&server.host), server.port))
@@ -595,8 +569,6 @@ fn wireguard_link(server: &Server, wg: &WireGuard) -> Entry {
     server.link_encoded("wireguard", &utf8_percent_encode(key, NON_ALPHANUMERIC).to_string(), q)
 }
 
-/// A sing-box WireGuard entry: an endpoint (1.11 and later, peers listed) or the old outbound
-/// (one peer, written flat).
 fn singbox_wireguard(entry: &Map<String, Value>) -> Entry {
     let tag = text(entry, "tag").unwrap_or_default();
     let label = if tag.is_empty() { "a server".to_string() } else { tag.clone() };
@@ -687,8 +659,6 @@ fn ssh_link(server: &Server, ssh: &Ssh) -> Entry {
     server.link_encoded("ssh", &userinfo, q)
 }
 
-/// The Hysteria v1 values both formats carry, under their own names. Speeds stay as written
-/// ("100", "100 Mbps"); the protocol reads them.
 struct Hysteria {
     auth: Option<String>,
     up: Option<String>,

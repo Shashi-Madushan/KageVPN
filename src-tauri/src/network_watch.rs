@@ -1,6 +1,3 @@
-//! Notices when the Mac wakes from sleep or switches networks, and restarts the tunnel if it
-//! stopped working. No extra processes or system frameworks: one cheap check every few seconds.
-
 use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Manager};
@@ -18,9 +15,6 @@ const NETWORK_SETTLE: Duration = Duration::from_secs(2);
 const START_SETTLE: Duration = Duration::from_secs(5);
 const PROBE_ATTEMPTS: u32 = 2;
 const PROBE_PAUSE: Duration = Duration::from_secs(2);
-/// While a reconnect that gave up is waiting, how often to check whether the server is reachable
-/// again. The internet can come back without any interface change (a router or ISP outage), so
-/// waiting for a network change alone could wait forever.
 const WAITING_POLL: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,7 +81,6 @@ fn current_fingerprint() -> Vec<String> {
                     libc::AF_INET6 => {
                         let addr = &*(item.ifa_addr as *const libc::sockaddr_in6);
                         let ip = std::net::Ipv6Addr::from(addr.sin6_addr.s6_addr);
-                        // Link-local addresses flap on their own and say nothing about the route out.
                         if (ip.segments()[0] & 0xffc0) != 0xfe80 {
                             entries.push((name, ip.to_string()));
                         }
@@ -122,7 +115,6 @@ pub fn spawn(app: AppHandle) {
         let mut mono = Instant::now();
         let mut known = current_fingerprint();
         let mut last_poll = Instant::now();
-        // The network the Mac is on at launch counts too.
         sleep(START_SETTLE).await;
         let manual = app.state::<AppState>().manual_actions.load(std::sync::atomic::Ordering::SeqCst);
         if app.state::<AppState>().store.lock().unwrap().networks().enabled {
@@ -143,7 +135,6 @@ pub fn spawn(app: AppHandle) {
             known = now;
             if let Some(change) = change {
                 handle(&app, change).await;
-                // Whatever settled during the wait is the new normal.
                 known = current_fingerprint();
                 wall = SystemTime::now();
                 mono = Instant::now();
@@ -170,21 +161,18 @@ async fn resume_if_reachable(app: &AppHandle) {
 
 async fn handle(app: &AppHandle, change: Change) {
     applog::info(format!("network watch: {change:?}"));
-    // A service that came up (Ethernet plugged in) gets the system proxy too.
     if matches!(*app.state::<AppState>().system_proxy.lock().unwrap(), crate::sysproxy::SystemProxyState::Set { .. }) {
         crate::sysproxy::spawn_sync(app.clone());
     }
     let manual = app.state::<AppState>().manual_actions.load(std::sync::atomic::Ordering::SeqCst);
     crate::health::recheck();
     let settle = if change == Change::Woke { WAKE_SETTLE } else { NETWORK_SETTLE };
-    // A reconnect that gave up while the network was down starts over now that it changed.
     if reliability::take_resume(app) {
         applog::info("network watch: reconnecting after the network returned");
         sleep(settle).await;
         reliability::spawn_reconnect(app.clone());
         return;
     }
-    // Auto-connect by network: acts once the network has settled, unless the user chose by hand.
     if app.state::<AppState>().store.lock().unwrap().networks().enabled {
         sleep(settle).await;
         crate::networks::apply(app, manual).await;

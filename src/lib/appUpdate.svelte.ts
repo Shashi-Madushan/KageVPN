@@ -29,7 +29,6 @@ class AppUpdate {
 		try {
 			this.policy = (await appUpdateApi.settings()).policy;
 		} catch {
-			// keep the default
 		}
 		if (!app.info.updatesConfigured) return;
 		downloads.onRetry('app', () => this.install());
@@ -48,8 +47,6 @@ class AppUpdate {
 		await listen<UpdateAvailable>('update-available', (e) => {
 			if (e.payload.kind === 'app') this.available = { version: e.payload.version, notes: null };
 		});
-		// The backend checks too, but it may announce before this window is listening.
-		// "Automatic" installs from the backend, so only look here when the user decides.
 		if (this.policy === 'ask') await this.check(true);
 	}
 

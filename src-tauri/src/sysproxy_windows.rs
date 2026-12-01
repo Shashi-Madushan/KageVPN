@@ -1,12 +1,3 @@
-//! The Windows system proxy for Proxy Only mode: the per-user WinINet settings, which Edge, Chrome
-//! and most apps follow. No administrator rights are needed.
-//!
-//! Before the first change the previous values are saved to a file. They are put back on
-//! disconnect and quit; if sing-box dies on its own the runner's watcher puts them back; if the app
-//! itself dies a small guard process (this same program, started with `GUARD_FLAG`) does; and
-//! anything still left is put back at the next launch. A restore only happens while the values
-//! still point at Kage, so a change the user made while connected is kept.
-
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -30,8 +21,6 @@ const SERVICE_NAME: &str = "Windows proxy settings";
 pub const GUARD_FLAG: &str = "--restore-proxy-after";
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 const GUARD_POLL: Duration = Duration::from_secs(1);
-
-// ── The registry ────────────────────────────────────────────────────────────
 
 fn settings_key() -> Result<RegKey> {
     RegKey::predef(HKEY_CURRENT_USER)
@@ -82,8 +71,6 @@ fn refresh() {
     }
 }
 
-// ── Saved settings ──────────────────────────────────────────────────────────
-
 fn load(snapshot: &Path) -> Option<Saved> {
     serde_json::from_slice(&std::fs::read(snapshot).ok()?).ok()
 }
@@ -98,8 +85,6 @@ pub fn has_snapshot(paths: &AppPaths) -> bool {
     paths.system_proxy_snapshot().exists()
 }
 
-/// Points Windows at the local proxy on `port`, saving the previous values first (once per run of
-/// changes; a reconnect on a new port only updates the saved port).
 pub fn apply(paths: &AppPaths, port: u16, bypass: &[String]) -> SystemProxyState {
     let failed = |reason: String| SystemProxyState::Failed { action: Action::Set, reason };
     let bypass = match bypass_list(bypass) {
@@ -164,8 +149,6 @@ pub fn restore_after_crash(paths: &AppPaths) {
     }
 }
 
-// ── The guard process ───────────────────────────────────────────────────────
-
 static GUARD: Mutex<Option<Child>> = Mutex::new(None);
 
 /// Starts the guard unless one is already watching this app.
@@ -190,9 +173,6 @@ fn start_guard(paths: &AppPaths) {
     }
 }
 
-/// Run from `main` before anything else: when this program was started as the guard, waits for the
-/// app to exit and puts the settings back if it left them, then returns `true` (the process ends).
-/// The guard also ends as soon as the app has put the settings back itself.
 pub fn run_guard_if_asked() -> bool {
     let args: Vec<String> = std::env::args().collect();
     let Some(at) = args.iter().position(|a| a == GUARD_FLAG) else { return false };
@@ -209,8 +189,6 @@ pub fn run_guard_if_asked() -> bool {
         std::thread::sleep(GUARD_POLL);
     }
 }
-
-// ── In the app ──────────────────────────────────────────────────────────────
 
 /// One change at a time: a connect, a stop and a network change can all ask at once.
 static BUSY: Mutex<()> = Mutex::new(());

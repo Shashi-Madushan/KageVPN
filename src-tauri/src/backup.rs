@@ -1,7 +1,3 @@
-//! Backups of everything a person set up: servers, subscriptions, routing and settings, in one
-//! file to keep or to carry to another Mac. Installed engines, usage history and the subscription
-//! device ID stay behind; they belong to this Mac, not to the setup.
-
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
@@ -55,7 +51,6 @@ pub fn export_backup(app: AppHandle, state: State<AppState>) -> Result<String> {
     let directory = app.path().download_dir().map_err(|e| AppError::Launch(e.to_string()))?;
     let name = format!("kage-vpn-backup-{}.json", chrono::Local::now().format("%Y-%m-%d-%H%M"));
     let path = directory.join(name);
-    // The file holds passwords and keys, so only the owner can read it.
     crate::fsutil::write_private_atomic(&path, &serde_json::to_vec_pretty(&file)?)?;
     Ok(path.display().to_string())
 }

@@ -55,8 +55,6 @@
 		if (!addError) pasted = '';
 	}
 
-
-	// The app steps show three of this Mac's own apps with their real icons.
 	const FALLBACK_APPS: InstalledApp[] = ['Safari', 'Mail', 'Notes'].map((name) => ({ name, path: `/Applications/${name}.app`, bundleId: null }));
 	const PREFERRED = ['Safari', 'Mail', 'Notes', 'Messages', 'Calendar', 'Maps', 'Music', 'Photos'];
 	let sample = $state<InstalledApp[]>([]);
@@ -377,7 +375,6 @@
 		margin-top: 4px;
 	}
 
-	/* Demo pieces, drawn with the same tokens as the real screens */
 	.d-hero,
 	.d-check,
 	.d-tray {

@@ -19,12 +19,10 @@
 	let draft = $state<RoutingSettings | null>(null);
 	let tab = $state<Tab>('rules');
 
-	// Adding a rule
 	let kind = $state<RuleKind>('domainSuffix');
 	let value = $state('');
 	let action = $state<RouteAction>('direct');
 
-	// Adding a list
 	let listGroup = $state<'country' | 'category'>('country');
 	let listPick = $state('');
 	let customKind = $state<RuleSetKind>('geosite');
@@ -33,7 +31,6 @@
 
 	let probe = $state('');
 
-	/** The settings last copied into the draft, as text, to tell the user's edits from a change made behind the page. */
 	let synced = '';
 
 	$effect(() => {
@@ -139,7 +136,6 @@
 		return !!draft?.rules.some((r) => r.value === probeValue);
 	};
 
-	// ---- Ready-made lists ----
 	const CUSTOM = '__custom';
 	const pool = $derived(listGroup === 'country' ? COUNTRIES : CATEGORIES);
 	const pickable = $derived(pool.filter((e) => !draft?.ruleSets.some((s) => s.kind === e.kind && s.country.toLowerCase() === e.name)));
@@ -210,7 +206,6 @@
 
 {#if draft}
 	<div class="page">
-		<!-- 1. How traffic is handled -->
 		<section class="block">
 			<header class="head">
 				<h3>How should traffic be handled?</h3>
@@ -228,7 +223,6 @@
 		</section>
 
 		{#if draft.mode === 'rule'}
-			<!-- 2. The default -->
 			<section class="block">
 				<div class="row-card">
 					<div class="grow">
@@ -243,7 +237,6 @@
 				</div>
 			</section>
 
-			<!-- 3. The rules -->
 			<section class="block">
 				<div class="tabs" role="tablist" aria-label="Routing rules">
 					{#each tabs as t (t.id)}
@@ -414,7 +407,6 @@
 			</section>
 		{/if}
 
-		<!-- 4. Network -->
 		<section class="block">
 			<header class="head">
 				<h3>Network</h3>
@@ -490,7 +482,6 @@
 		padding: 0 2px;
 	}
 
-	/* Modes */
 	.modes {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
@@ -532,7 +523,6 @@
 		font-size: 13px;
 	}
 
-	/* A single setting as a card */
 	.row-card {
 		display: flex;
 		align-items: center;
@@ -571,7 +561,6 @@
 		box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
 	}
 
-	/* Tabs */
 	.tabs {
 		display: flex;
 		gap: 4px;
@@ -618,7 +607,6 @@
 		padding-top: 6px;
 	}
 
-	/* Rule and list rows */
 	.rule.off .what,
 	.rule.off .status {
 		opacity: 0.45;
@@ -710,7 +698,6 @@
 		color: var(--danger);
 	}
 
-	/* Starter, presets and chips */
 	.starter {
 		display: grid;
 		gap: 10px;
@@ -761,7 +748,6 @@
 		opacity: 0.6;
 	}
 
-	/* Add forms */
 	.adder {
 		display: grid;
 		gap: 10px;
@@ -798,7 +784,6 @@
 		color: var(--fg-muted);
 	}
 
-	/* Try a website */
 	.big {
 		min-height: 36px;
 		font-size: 14px;
