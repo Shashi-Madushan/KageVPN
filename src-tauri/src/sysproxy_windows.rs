@@ -202,7 +202,7 @@ pub fn run_guard_if_asked() -> bool {
         if !snapshot.exists() {
             return true;
         }
-        if !crate::runner::is_alive(pid) {
+        if !crate::runner::process_alive(pid) {
             restore_file(snapshot);
             return true;
         }

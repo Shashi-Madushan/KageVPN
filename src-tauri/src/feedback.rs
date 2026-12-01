@@ -274,7 +274,16 @@ fn gather(state: &AppState) -> Context {
             logs,
         },
         profiles,
-        home: std::env::var("HOME").ok(),
+        home: {
+            #[cfg(windows)]
+            {
+                std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok()
+            }
+            #[cfg(not(windows))]
+            {
+                std::env::var("HOME").ok()
+            }
+        },
     }
 }
 

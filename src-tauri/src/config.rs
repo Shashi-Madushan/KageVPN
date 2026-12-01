@@ -360,7 +360,10 @@ fn names_the_app_itself(rule: &Rule) -> bool {
         RuleKind::ProcessName => own.contains(&name),
         RuleKind::App => {
             own.contains(&name)
-                || std::env::current_exe().ok().and_then(|exe| crate::apps::bundle_of(&exe.to_string_lossy()).map(str::to_string)).is_some_and(|bundle| bundle == value)
+                || std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| crate::apps::bundle_of(&exe.to_string_lossy()).map(str::to_string))
+                    .is_some_and(|bundle| if cfg!(windows) { bundle.eq_ignore_ascii_case(value) } else { bundle == value })
         }
         _ => false,
     }

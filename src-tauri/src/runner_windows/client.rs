@@ -19,8 +19,22 @@ pub fn is_connected() -> bool {
     PIPE.lock().unwrap().is_some()
 }
 
+/// Asks the helper service whether sing-box is still running; drops the pipe if it exited.
+pub fn is_running() -> bool {
+    let mut guard = PIPE.lock().unwrap();
+    let Some(pipe) = guard.as_mut() else { return false };
+    if ask(pipe, &Request::Status).is_ok() {
+        true
+    } else {
+        guard.take();
+        false
+    }
+}
+
 /// Sends the configuration to the service and returns the pid of the sing-box it started.
 pub fn start(config: serde_json::Value, cancel: &AtomicBool) -> Result<u32> {
+    // Release any previous pipe handle first so the single-instance pipe server can accept us.
+    stop();
     let mut pipe = connect(cancel)?;
     let reply = ask(&mut pipe, &Request::Start { config })?;
     let pid = reply.pid.ok_or_else(|| AppError::Launch("the helper did not report sing-box's pid".into()))?;

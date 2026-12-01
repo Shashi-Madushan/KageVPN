@@ -562,7 +562,7 @@ fn finish(app: &AppHandle, pid: u32) {
         crashlog::record(&state.paths.data_dir(), "sing-box stopped", &reason, &format!(
                 "Last errors:\n{}\n\nstderr:\n{stderr}\n\nLast sing-box log lines:\n{}",
                 recent.join("\n"),
-                tail_of(&state.paths.log_file(), 40)
+                tail_of(&state.paths.active_log_file(), 40)
             ),
         );
         error = Some(reason.clone());
@@ -578,7 +578,11 @@ fn finish(app: &AppHandle, pid: u32) {
     traffic::reset(app);
     if state.store.lock().unwrap().settings().clear_logs {
         state.logs.clear();
+        let active_log = state.paths.active_log_file();
         crate::logs::erase_files(&state.paths.log_file());
+        if active_log != state.paths.log_file() {
+            crate::logs::erase_files(&active_log);
+        }
         applog::info("clear logs on disconnect: sing-box log files emptied");
     }
 

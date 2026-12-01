@@ -18,6 +18,7 @@ pub const MAX_CONFIG_BYTES: usize = 4 * 1024 * 1024;
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
     Start { config: Value },
+    Status,
     Stop,
 }
 
@@ -118,7 +119,13 @@ fn is_absolute_windows_path(path: &str) -> bool {
 
 /// The configuration with `log.output` pointing at the service's own log, which is what runs.
 pub fn with_service_log(mut config: Value, log_path: &str) -> Value {
-    config["log"]["output"] = Value::String(log_path.to_string());
+    if let Some(root) = config.as_object_mut() {
+        let log = root.entry("log").or_insert_with(|| serde_json::json!({}));
+        if !log.is_object() {
+            *log = serde_json::json!({});
+        }
+        log["output"] = Value::String(log_path.to_string());
+    }
     config
 }
 
@@ -174,8 +181,13 @@ if (Get-Service -Name $name -ErrorAction SilentlyContinue) {{
   & sc.exe delete $name | Out-Null
   Start-Sleep -Milliseconds 500
 }}
-New-Item -ItemType Directory -Force -Path $d, (Join-Path $d 'engine'), (Join-Path $d 'run') | Out-Null
-& icacls.exe $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+New-Item -ItemType Directory -Force -Path $d, (Join-Path $d 'engine'), (Join-Path $d 'run'), (Join-Path $d 'logs') | Out-Null
+& icacls.exe $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*{sid}:(OI)(CI)RX' | Out-Null
+if ($LASTEXITCODE -ne 0) {{ throw "icacls failed on $d (exit $LASTEXITCODE)" }}
+& icacls.exe (Join-Path $d 'run') /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE -ne 0) {{ throw "icacls failed on run folder (exit $LASTEXITCODE)" }}
+& icacls.exe (Join-Path $d 'logs') /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*{sid}:(OI)(CI)M' | Out-Null
+if ($LASTEXITCODE -ne 0) {{ throw "icacls failed on logs folder (exit $LASTEXITCODE)" }}
 Copy-Item -LiteralPath {app} -Destination (Join-Path $d 'kage-vpn.exe') -Force
 $loader = Join-Path (Split-Path -Parent {app}) 'WebView2Loader.dll'
 if (Test-Path -LiteralPath $loader) {{ Copy-Item -LiteralPath $loader -Destination $d -Force }}
@@ -187,6 +199,7 @@ $bin = '"' + (Join-Path $d 'kage-vpn.exe') + '" --service --user-sid {sid}'
 New-Service -Name $name -BinaryPathName $bin -DisplayName 'Kage Helper' -StartupType Manual | Out-Null
 & sc.exe description $name 'Runs the Kage VPN tunnel for the Kage app.' | Out-Null
 & sc.exe sdset $name {sddl} | Out-Null
+if ($LASTEXITCODE -ne 0) {{ throw "sc.exe sdset failed (exit $LASTEXITCODE)" }}
 "#,
         name = SERVICE_NAME,
         app = ps_quote(app_exe),

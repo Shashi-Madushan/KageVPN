@@ -99,7 +99,7 @@ pub fn summary(material: &Material) -> String {
 pub fn build(material: &Material) -> Result<Vec<u8>> {
     let config = material.config.as_deref().map(|c| clean_config(c, material)).unwrap_or_else(|| "[no configuration yet]".into());
     let files: [(&str, String); 5] = [
-        ("README.txt", "Kage diagnostics. Server addresses, passwords, keys, user IDs, subscription links, the sites your connections went to and your home folder are replaced with placeholders. Nothing was sent anywhere; this file only exists on your Mac.\n".into()),
+        ("README.txt", "Kage diagnostics. Server addresses, passwords, keys, user IDs, subscription links, the sites your connections went to and your home folder are replaced with placeholders. Nothing was sent anywhere; this file only exists on your device.\n".into()),
         ("summary.txt", summary(material)),
         ("app.log", clean(&material.app_log, material)),
         ("sing-box.log", clean(&hide_destinations(&tail(&material.singbox_log, LOG_TAIL_LINES)), material)),
@@ -213,29 +213,51 @@ fn gather(state: &AppState) -> Material {
     );
     Material {
         app_log: read(state.paths.data_dir().join("app.log")),
-        singbox_log: read(state.paths.log_file()),
+        singbox_log: read(state.paths.active_log_file()),
         config: std::fs::read_to_string(state.paths.config_file()).ok(),
         versions,
         settings,
         profiles: store.profiles().to_vec(),
         subscription_urls: store.subscriptions().iter().map(|s| s.url.clone()).collect(),
-        home: std::env::var("HOME").ok(),
+        home: home_dir(),
     }
 }
 
-/// Writes the bundle to `~/Downloads/kage-diagnostics-<time>.zip`.
+fn home_dir() -> Option<String> {
+    #[cfg(windows)]
+    {
+        std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("HOME").ok()
+    }
+}
+
+/// Writes the bundle to the user's Downloads folder as `kage-diagnostics-<time>.zip`.
 #[tauri::command(async)]
-pub fn diagnostics_export(state: State<AppState>) -> Result<Exported> {
+pub fn diagnostics_export(app: tauri::AppHandle, state: State<AppState>) -> Result<Exported> {
+    use tauri::Manager;
     let material = gather(&state);
     let bytes = build(&material)?;
-    let home = std::env::var("HOME").map_err(|_| AppError::Invalid("cannot find your home folder".into()))?;
-    let dir = PathBuf::from(home).join("Downloads");
+    let dir = app.path().download_dir().map_err(|e| AppError::Launch(e.to_string()))?;
     std::fs::create_dir_all(&dir)?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let path = dir.join(format!("kage-diagnostics-{stamp}.zip"));
     crate::fsutil::write_private_atomic(&path, &bytes)?;
-    // Show it in Finder; failing to is harmless.
-    let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+    // Show it in Finder / Explorer; failing to is harmless.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", path.display()))
+            .creation_flags(crate::runner::CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+    }
     Ok(Exported { path: path.display().to_string(), summary: summary(&material) })
 }
 

@@ -203,7 +203,11 @@ async fn handle(app: &AppHandle, change: Change) {
             sleep(PROBE_PAUSE).await;
         }
     }
-    let why = if change == Change::Woke { "Your Mac woke up" } else { "Your network changed" };
+    let why = if change == Change::Woke {
+        if cfg!(windows) { "Your PC woke up" } else { "Your Mac woke up" }
+    } else {
+        "Your network changed"
+    };
     reliability::restart_tunnel(app, pid, why).await;
 }
 

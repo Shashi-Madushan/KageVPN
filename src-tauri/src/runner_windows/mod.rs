@@ -198,6 +198,24 @@ pub fn signal_block(_paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
+/// Whether a Windows process with `pid` is still running.
+pub fn process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: OpenProcess returns a handle we check for null and close once; GetExitCodeProcess
+    // writes a single u32 into `code`.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code: u32 = 0;
+        let ok = GetExitCodeProcess(handle, &mut code) != 0;
+        CloseHandle(handle);
+        ok && code == STILL_ACTIVE as u32
+    }
+}
+
 pub fn is_alive(_pid: u32) -> bool {
     let mut guard = CHILD.lock().unwrap();
     match guard.as_mut() {
@@ -209,7 +227,7 @@ pub fn is_alive(_pid: u32) -> bool {
                 false
             }
         },
-        None => client::is_connected(),
+        None => client::is_running(),
     }
 }
 

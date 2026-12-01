@@ -13,6 +13,7 @@ fn a_start_request_round_trips_as_one_json_line() {
     let line = serde_json::to_string(&request).unwrap();
     assert!(!line.contains('\n'));
     assert_eq!(parse_request(&line).unwrap(), request);
+    assert_eq!(parse_request(r#"{"op":"status"}"#).unwrap(), Request::Status);
     assert_eq!(parse_request(r#"{"op":"stop"}"#).unwrap(), Request::Stop);
     assert!(parse_request("not json").is_err());
     assert!(parse_request(r#"{"op":"format_c"}"#).is_err());
@@ -97,6 +98,9 @@ fn the_install_script_copies_checks_and_registers() {
     assert!(script.contains(&format!("--service --user-sid {SID}")));
     assert!(script.contains("WebView2Loader.dll"), "builds that need the loader DLL get it beside the service exe");
     assert!(script.contains("icacls.exe $d /inheritance:r") && script.contains("sdset"));
+    assert!(!script.contains("S-1-5-32-545"), "other local users must not get read access");
+    assert!(script.contains("Join-Path $d 'run'") && script.contains("Join-Path $d 'logs'"));
+    assert!(script.contains("$LASTEXITCODE -ne 0"));
     assert!(install_script("a", "b", "c", "S-1-5").is_err());
 }
 

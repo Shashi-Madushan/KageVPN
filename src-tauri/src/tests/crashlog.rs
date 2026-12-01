@@ -4,6 +4,8 @@ use super::*;
 fn reads_the_last_exit_status() {
     let text = "panic stuff\n2026-10-08 09:20:16 sing-box exited with status 0 (stop requested: no)\n2026-10-08 10:00:00 sing-box exited with status 2 (stop requested: no)";
     assert_eq!(exit_status(text).as_deref(), Some("2 (stop requested: no)"));
+    let win_text = "2026-10-08 10:00:00 sing-box exited with exit code: 1 (stop requested: no)";
+    assert_eq!(exit_status(win_text).as_deref(), Some("1 (stop requested: no)"));
     assert_eq!(exit_status("nothing here"), None);
 }
 

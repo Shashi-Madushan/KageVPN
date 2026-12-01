@@ -160,7 +160,14 @@ pub fn managed_binary(paths: &AppPaths, spec: &CoreSpec, version: &str) -> PathB
 }
 
 pub fn inspect(spec: &CoreSpec, path: &Path, source: Source) -> Result<CoreInfo> {
-    let output = Command::new(path).args(spec.version_args).output()?;
+    let mut command = Command::new(path);
+    command.args(spec.version_args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(crate::runner::CREATE_NO_WINDOW);
+    }
+    let output = command.output()?;
     if !output.status.success() {
         return Err(AppError::Launch("the binary did not report a version".into()));
     }

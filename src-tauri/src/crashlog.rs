@@ -12,10 +12,11 @@ const READ_BYTES: usize = 100_000;
 
 /// The exit-status line the supervisor writes when sing-box dies, from its stderr log.
 pub fn exit_status(stderr: &str) -> Option<String> {
-    stderr
-        .lines()
-        .rev()
-        .find_map(|line| line.split_once("sing-box exited with status ").map(|(_, rest)| rest.trim().to_string()))
+    stderr.lines().rev().find_map(|line| {
+        line.split_once("sing-box exited with status ")
+            .or_else(|| line.split_once("sing-box exited with exit code: "))
+            .map(|(_, rest)| rest.trim().to_string())
+    })
 }
 
 /// What to show people: the exit status and the last error, in one sentence.

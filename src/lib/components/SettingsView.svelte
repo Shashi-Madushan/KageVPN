@@ -135,7 +135,7 @@
 		</label>
 		{#if platform.info.rootService}
 		<label>
-			<span><strong>Run as a root service</strong><small>Install a background service once so TUN mode never asks for your password again. It runs only when you connect, and sing-box still stops if the app quits. Needs your password to install or remove.</small></span>
+			<span><strong>{platform.isWindows ? 'Run as a helper service' : 'Run as a root service'}</strong><small>{platform.isWindows ? 'Install a Windows background service once so TUN mode never asks for administrator permission again. It runs only when you connect, and sing-box still stops if the app quits. Needs administrator permission to install or remove.' : 'Install a background service once so TUN mode never asks for your password again. It runs only when you connect, and sing-box still stops if the app quits. Needs your password to install or remove.'}</small></span>
 			<input type="checkbox" checked={rootService} disabled={rootBusy} onchange={(e) => saveToggle(e, (on) => toggleRootService(on))} />
 		</label>
 		{/if}

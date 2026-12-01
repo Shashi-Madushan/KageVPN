@@ -15,6 +15,7 @@ use crate::state::AppState;
 use crate::{notify, reliability, tray};
 
 /// How long the question waits before it counts as "no".
+#[cfg(not(windows))]
 const ASK_SECONDS: u32 = 30;
 /// A link cannot start the same action again this soon. A page that fires links in a loop gets one
 /// answer, not a stack of dialogs or a flood of connection attempts.
@@ -137,6 +138,18 @@ async fn confirm_turning_off() -> bool {
     answer
 }
 
+#[cfg(windows)]
+fn ask() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO};
+    let wide = |text: &str| text.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let text = wide("A link asked Kage to turn the VPN off. Your traffic would no longer be protected.\n\nTurn it off?");
+    let title = wide("Kage");
+    // SAFETY: both strings are NUL-terminated and outlive the call; no owner window is needed.
+    let answer = unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) };
+    answer == IDYES
+}
+
+#[cfg(not(windows))]
 fn ask() -> bool {
     let script = format!(
         "display dialog \"A link asked Kage to turn the VPN off. Your traffic would no longer be protected. Turn it off?\" with title \"Kage\" buttons {{\"Keep VPN on\", \"Turn off\"}} default button \"Keep VPN on\" cancel button \"Keep VPN on\" with icon caution giving up after {ASK_SECONDS}"

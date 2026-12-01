@@ -77,11 +77,32 @@ impl AppPaths {
         self.data_dir.join("sing-box.log")
     }
 
-    /// sing-box's stderr and exit status, written by the supervisor or helper script. The root
-    /// helper keeps its copy in a folder only root can change (see `runner/helper.sh`), so when both
-    /// exist the one written last is the current one.
+    /// The active sing-box log: on Windows TUN mode the helper service writes to
+    /// `%ProgramData%\Kage\logs\sing-box.log`, while Proxy Only mode writes to `self.log_file()`.
+    /// When both exist, whichever was written most recently is the active run.
+    pub fn active_log_file(&self) -> PathBuf {
+        let own = self.log_file();
+        #[cfg(windows)]
+        {
+            let service = crate::runner::service::logs_dir().join("sing-box.log");
+            let modified = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
+            match (modified(&own), modified(&service)) {
+                (Some(own_time), Some(service_time)) if service_time > own_time => return service,
+                (None, Some(_)) => return service,
+                _ => {}
+            }
+        }
+        own
+    }
+
+    /// sing-box's stderr and exit status, written by the supervisor or helper script. The root /
+    /// Windows helper keeps its copy in a folder only it manages, so when both exist the one
+    /// written last is the current one.
     pub fn stderr_log(&self) -> PathBuf {
         let own = self.data_dir.join(STDERR_LOG);
+        #[cfg(windows)]
+        let root = crate::runner::service::logs_dir().join(STDERR_LOG);
+        #[cfg(not(windows))]
         let root = Path::new(ROOT_RUN_DIR).join(STDERR_LOG);
         let modified = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
         match (modified(&own), modified(&root)) {

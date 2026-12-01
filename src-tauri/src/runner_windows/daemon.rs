@@ -27,8 +27,11 @@ pub fn binary_current(binary: &Path) -> bool {
     let dir = install_dir();
     let recorded = std::fs::read_to_string(dir.join("engine").join("sing-box.sha256")).unwrap_or_default();
     let same_engine = sha256_file(binary).is_ok_and(|hash| hash == recorded.trim());
-    let same_exe = match (std::env::current_exe().and_then(std::fs::metadata), std::fs::metadata(dir.join("kage-vpn.exe"))) {
-        (Ok(ours), Ok(installed)) => ours.len() == installed.len(),
+    let same_exe = match (
+        std::env::current_exe().ok().and_then(|p| sha256_file(&p).ok()),
+        sha256_file(&dir.join("kage-vpn.exe")).ok(),
+    ) {
+        (Some(ours), Some(installed)) => ours == installed,
         _ => false,
     };
     same_engine && same_exe
@@ -93,6 +96,7 @@ fn user_sid() -> Result<String> {
 
 /// Runs `script` as administrator and waits. Declining the Windows prompt is `Cancelled`.
 async fn run_elevated(script: &str, cancel: Option<&AtomicBool>) -> Result<()> {
+    use std::io::Read;
     let log_path = std::env::temp_dir().join(format!("kage-install-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log_path);
     let wrapper = format!(
@@ -111,27 +115,50 @@ async fn run_elevated(script: &str, cancel: Option<&AtomicBool>) -> Result<()> {
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()?;
+    let stderr_handle = child.stderr.take().map(|mut stream| {
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = stream.read_to_string(&mut text);
+            text
+        })
+    });
     loop {
         if let Some(status) = child.try_wait()? {
             if status.success() {
                 let _ = std::fs::remove_file(&log_path);
                 return Ok(());
             }
+            let outer_stderr = stderr_handle.and_then(|h| h.join().ok()).unwrap_or_default();
             let detail = std::fs::read_to_string(&log_path).unwrap_or_default();
-            let last_error = detail.lines().rev().find(|line| line.starts_with("ERROR:"))
-                .map(|line| line.trim_start_matches("ERROR: ").to_string())
-                .or_else(|| detail.lines().last().map(str::to_string))
-                .unwrap_or_else(|| "(no output)".into());
             let _ = std::fs::remove_file(&log_path);
-            return Err(if last_error.to_lowercase().contains("canceled") || last_error.to_lowercase().contains("cancelled") {
-                AppError::Cancelled
-            } else {
-                AppError::Launch(format!("installing the Kage helper service failed ({status}): {last_error}"))
-            });
+            let combined_lower = format!("{outer_stderr}\n{detail}").to_ascii_lowercase();
+            if combined_lower.contains("canceled") || combined_lower.contains("cancelled") || combined_lower.contains("1223") {
+                return Err(AppError::Cancelled);
+            }
+            let last_error = detail
+                .lines()
+                .rev()
+                .find(|line| line.starts_with("ERROR:"))
+                .map(|line| line.trim_start_matches("ERROR: ").trim().to_string())
+                .or_else(|| {
+                    let trimmed = outer_stderr.trim();
+                    (!trimmed.is_empty()).then(|| trimmed.to_string())
+                })
+                .or_else(|| {
+                    detail
+                        .lines()
+                        .rev()
+                        .map(str::trim)
+                        .find(|line| !line.is_empty() && !line.starts_with("****") && !line.starts_with("Windows PowerShell transcript") && !line.starts_with("End time:"))
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| "(no output)".into());
+            return Err(AppError::Launch(format!("installing the Kage helper service failed ({status}): {last_error}")));
         }
 
         if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
             let _ = child.kill();
+            let _ = std::fs::remove_file(&log_path);
             return Err(AppError::Cancelled);
         }
         tokio::time::sleep(Duration::from_millis(200)).await;

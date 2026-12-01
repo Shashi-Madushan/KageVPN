@@ -147,14 +147,21 @@ pub fn erase_files(path: &std::path::Path) {
 
 pub fn spawn_tailer(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        let mut current = std::path::PathBuf::new();
         let mut offset = 0u64;
         let mut pending = String::new();
 
         loop {
             tokio::time::sleep(POLL_INTERVAL).await;
             let state = app.state::<AppState>();
-            let lines = read_new_lines(&state.paths.log_file(), &mut offset, &mut pending);
-            if trim_if_large(&state.paths.log_file(), MAX_LOG_BYTES) {
+            let log_path = state.paths.active_log_file();
+            if log_path != current {
+                current = log_path.clone();
+                offset = 0;
+                pending.clear();
+            }
+            let lines = read_new_lines(&log_path, &mut offset, &mut pending);
+            if trim_if_large(&log_path, MAX_LOG_BYTES) {
                 applog::info("sing-box.log passed its size limit: kept as sing-box.log.prev and restarted");
                 offset = 0;
                 pending.clear();

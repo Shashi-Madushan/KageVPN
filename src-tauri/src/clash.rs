@@ -153,7 +153,7 @@ fn segment(value: &str) -> String {
 }
 
 fn simplify(raw: RawConnection) -> Connection {
-    let process = raw.metadata.process_path.rsplit('/').next().unwrap_or_default().to_string();
+    let process = raw.metadata.process_path.rsplit(['/', '\\']).next().unwrap_or_default().to_string();
     Connection {
         id: raw.id,
         host: raw.metadata.host,

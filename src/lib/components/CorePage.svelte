@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { core } from '$lib/core.svelte';
+	import { platform } from '$lib/platform.svelte';
 	import { STAGES } from '$lib/downloads.svelte';
 	import { app } from '$lib/app.svelte';
 	import { formatBytes } from '$lib/format';
@@ -232,12 +233,14 @@
 				<span class="grow">When an update is available<span class="sub">Checked once a day. Automatic installs only replace the engine this app downloaded, and take effect while disconnected.</span></span>
 				<Select options={policies} value={status?.settings.updatePolicy ?? 'ask'} label="Update policy" onchange={(p: UpdatePolicy) => core.setPolicy(p)} />
 			</div>
+			{#if platform.isMac}
 			<div class="item">
 				<span class="grow">Upgrade with Homebrew<span class="sub mono">brew upgrade sing-box</span></span>
 				<button class="btn" disabled={core.installing !== null || app.locked} onclick={() => core.brewUpgrade()}>
 					{core.installing === 'brew' ? 'Upgrading…' : 'Run'}
 				</button>
 			</div>
+			{/if}
 		</div>
 	</div>
 </div>

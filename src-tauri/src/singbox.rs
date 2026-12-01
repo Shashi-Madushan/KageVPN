@@ -5,7 +5,14 @@ use crate::error::{AppError, Result};
 use crate::logs::strip_ansi;
 
 pub fn check(binary: &Path, config: &Path) -> Result<()> {
-    let output = Command::new(binary).arg("check").arg("-c").arg(config).output()?;
+    let mut command = Command::new(binary);
+    command.arg("check").arg("-c").arg(config);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(crate::runner::CREATE_NO_WINDOW);
+    }
+    let output = command.output()?;
     if output.status.success() {
         return Ok(());
     }
