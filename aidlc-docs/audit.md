@@ -634,3 +634,11 @@ keep the network exteion part for later"
 **Context**: CONSTRUCTION - W8 Code Generation and Build and Test
 
 ---
+
+## Release 0.4.0 (macOS)
+**Timestamp**: 2026-12-08T13:43:54Z
+**User Input**: "merge the branch ato main and do a release a new relase for mac later we do a windows aone"
+**AI Response**: Merged fix/windows-bugs into main, ran the CI checks, updated the 0.4.0 notes, built the signed universal Mac release and published it. Windows release deferred.
+**Context**: OPERATIONS - release
+
+---

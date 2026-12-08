@@ -7,11 +7,14 @@ export type Release = { version: string; date: string; headline: string; notes: 
 export const releaseNotes: Release[] = [
 	{
 		version: '0.4.0',
-		date: '2026-11-02',
-		headline: 'QR codes and Intel Macs',
+		date: '2026-12-08',
+		headline: 'A new Home, QR codes and Intel Macs',
 		notes: [
 			{ kind: 'new', title: 'Add servers from a QR code image', text: 'Drop a screenshot on Add server, choose an image, or paste one. A code with a web address can be added as a subscription.', page: 'profiles' },
-			{ kind: 'improved', title: 'One app for every Mac', text: 'The app now runs natively on both Apple Silicon and Intel Macs.' }
+			{ kind: 'improved', title: 'One app for every Mac', text: 'The app now runs natively on both Apple Silicon and Intel Macs.' },
+			{ kind: 'improved', title: 'A redesigned Home screen', text: 'Home and the menu bar popover have a new layout.', page: 'home' },
+			{ kind: 'improved', title: 'Stronger security', text: 'The background helper, deep links, downloads and file permissions are hardened.' },
+			{ kind: 'fixed', title: 'Connections fits narrow windows', text: 'Every column of the Apps view now fits.', page: 'connections' }
 		]
 	},
 	{

@@ -9,6 +9,7 @@ window.DOCS_PAGES["changelog/changelog"] = {
   title: "Changelog",
   lead: "What changed in Kage, newest first, grouped by date. A heading names the release a date's changes shipped in; the newest entry may list changes not released yet.",
   toc: [
+    { id: "dec-8", label: "8 Dec 2026 (0.4.0)" },
     { id: "nov-2", label: "2 Nov 2026" },
     { id: "oct-21", label: "25 Oct 2026 (0.3.0)" },
     { id: "oct-20", label: "20 Oct 2026 (0.2.0)" },
@@ -28,6 +29,15 @@ window.DOCS_PAGES["changelog/changelog"] = {
   ],
   contentHtml: `
     <div class="docs-prose">
+      <h2 id="dec-8">8 December 2026: version 0.4.0</h2>
+      <p>The macOS release of everything since 0.3.0, including the 2 November changes below. The Windows build is not released yet.</p>
+      <ul>
+        <li><strong>Improved:</strong> <strong>Home</strong> and the menu bar popover are redesigned.</li>
+        <li><strong>New:</strong> A <strong>What's new</strong> page in the app lists each release's changes.</li>
+        <li><strong>Improved:</strong> Security hardening for the background helper, deep links, downloads and file permissions.</li>
+        <li><strong>Fixed:</strong> The Connections Apps view fits all its columns in narrow windows.</li>
+      </ul>
+
       <h2 id="nov-2">2 November 2026</h2>
       <ul>
         <li><strong>New:</strong> Add servers from a <strong>QR code image</strong>: drop a screenshot on <strong>Add server</strong>, choose an image file, paste one into the box, or use <strong>QR from clipboard</strong>. A code holding a web address offers <strong>Add as subscription</strong>.</li>
