@@ -341,6 +341,9 @@ window.DOCS_PAGES["getting-started/first-run"] = {
         <li><strong><span class="os-mac">Menu bar menu</span><span class="os-win">Tray menu</span>:</strong> Right-click the icon for a status line, Connect, Ping Server and Quit.</li>
       </ul>
 
+      <p>The <strong>Downloads</strong> button in the window's title bar shows engine and app update downloads, with their progress.</p>
+      <figure class="shot"><img src="assets/images/downloads.png" alt="The downloads list with an app update downloading and an engine download finished" decoding="async"></figure>
+
       <h2 id="setup-guide">The Setup Guide</h2>
       <p>
         On first launch a short setup guide gets the engine, adds your first server and chooses a connection mode, then introduces the mascot, the <span class="os-mac">menu bar</span><span class="os-win">tray</span> popover, data usage, routing rules, per-app controls and data caps for apps. Each of the last steps shows the real controls you will find in the app. Replay it any time from <strong>Settings, Help, Run setup again</strong>.

@@ -642,3 +642,11 @@ keep the network exteion part for later"
 **Context**: OPERATIONS - release
 
 ---
+
+## Docs screenshots and branch commit
+**Timestamp**: 2026-12-08T14:18:24Z
+**User Input**: "update the docs images all and commit in curent branch tray downlord" / "continue"
+**AI Response**: Regenerated all docs screenshots, added a downloads screenshot, and committed them with the uncommitted tray, downloads and restart changes on feat/tray-downloads-and-restart-fix. Not pushed.
+**Context**: CONSTRUCTION - documentation update
+
+---

@@ -8,7 +8,7 @@ const protocols = JSON.parse(readFileSync(new URL('./protocols.json', import.met
 
 /** Returns JavaScript that installs a fake Tauri backend before the app loads. */
 /** `systemProxy`: connected in Proxy Only mode with the macOS system proxy set. */
-export function demoScript({ connected = true, withServers = true, capOffer = false, systemProxy = false, name = 'Kage', version = '0.2.0' } = {}) {
+export function demoScript({ connected = true, withServers = true, capOffer = false, systemProxy = false, name = 'Kage', version = '0.4.0' } = {}) {
 	return `(${install.toString()})(${JSON.stringify({ connected, withServers, capOffer, systemProxy, name, version, protocols })});`;
 }
 
