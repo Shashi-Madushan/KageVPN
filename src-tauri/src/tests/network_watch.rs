@@ -34,3 +34,9 @@ fn test_detect_prefers_wake_over_network_change() {
     assert_eq!(detect(tick, tick, &before, &after), Some(Change::Network));
     assert_eq!(detect(tick, tick, &before, &before), None);
 }
+
+#[test]
+fn test_is_online_reflects_physical_interfaces() {
+    assert!(!is_online(&[]));
+    assert!(is_online(&["en0=192.168.1.5".to_string()]));
+}

@@ -48,7 +48,7 @@
 	};
 
 	const subtitles: Record<Page, string> = {
-		home: 'Connection status and live traffic',
+		home: '',
 		profiles: 'Choose, import and test your servers',
 		usage: '',
 		routing: 'Decide which traffic goes through the VPN',
@@ -120,13 +120,8 @@
 	</aside>
 
 	<section class="content">
-		<header data-tauri-drag-region><div class="titles"><h1>{titles[page]}</h1>{#if subtitles[page]}<p>{subtitles[page]}</p>{/if}</div>
+		<header class:home-header={page === 'home'} data-tauri-drag-region><div class="titles"><h1>{titles[page]}</h1>{#if subtitles[page]}<p>{subtitles[page]}</p>{/if}</div>
 			<div class="actions">
-				{#if page === 'home'}
-					<button class="whatsnew" class:unread={whatsNew.unread} onclick={() => (page = 'whatsnew')}>
-						What's new
-					</button>
-				{/if}
 				{#if header.actions}{@render header.actions()}{/if}
 				<DownloadsMenu />
 			</div>
@@ -222,6 +217,7 @@
 		flex-direction: column;
 		padding-top: 52px;
 		overflow: hidden;
+		background: var(--sidebar-tint);
 	}
 	.aside-foot {
 		margin-top: auto;
@@ -258,25 +254,19 @@
 		margin-inline: auto;
 		flex: none;
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
 		flex-wrap: wrap;
 	}
-	.whatsnew {
-		padding: 0;
-		border: 0;
-		background: none;
-		font-size: var(--text-sm);
-		color: var(--fg-muted);
+	header.home-header {
+		padding: 14px var(--page-pad) 8px;
+		flex-wrap: nowrap;
 	}
-	.whatsnew:hover {
-		color: var(--fg);
-		text-decoration: underline;
-	}
-	.whatsnew.unread {
-		color: var(--accent);
-		font-weight: 600;
+	@media (max-width: 720px) {
+		header.home-header {
+			flex-wrap: wrap;
+		}
 	}
 	.actions {
 		display: flex;

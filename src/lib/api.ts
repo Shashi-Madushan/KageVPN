@@ -29,7 +29,7 @@ export interface Status {
 	error: string | null;
 	/** Whether the tunnel carries traffic; only meaningful while connected. */
 	health: Health;
-	reason: { cause: 'serverUnreachable' | 'handshake' | 'noTraffic'; message: string } | null;
+	reason: { cause: 'noNetwork' | 'serverUnreachable' | 'handshake' | 'noTraffic'; message: string } | null;
 	latencyMs: number | null;
 	/** Why the last attempt to connect failed. */
 	failure: ErrorInfo | null;

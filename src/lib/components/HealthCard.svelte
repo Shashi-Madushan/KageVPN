@@ -6,18 +6,19 @@
 	const cause = $derived(app.status.reason?.cause);
 	const rows = $derived.by((): { label: string; tone: Tone; note: string }[] => {
 		const pending = app.verifying;
+		const noNetwork = cause === 'noNetwork';
 		const serverBad = cause === 'serverUnreachable' || cause === 'handshake';
 		return [
 			{ label: 'Engine', tone: 'ok', note: 'Running' },
 			{
 				label: 'Server',
-				tone: pending ? 'pending' : serverBad ? 'bad' : 'ok',
-				note: pending ? 'Checking…' : cause === 'serverUnreachable' ? 'Not answering' : cause === 'handshake' ? 'Rejected the connection' : 'Reachable'
+				tone: pending ? 'pending' : serverBad || noNetwork ? 'bad' : 'ok',
+				note: pending ? 'Checking…' : noNetwork ? 'No Wi-Fi / network' : cause === 'serverUnreachable' ? 'Not answering' : cause === 'handshake' ? 'Rejected the connection' : 'Reachable'
 			},
 			{
 				label: 'Internet through tunnel',
 				tone: pending ? 'pending' : app.tunnelDown ? 'bad' : 'ok',
-				note: pending ? 'Checking…' : app.tunnelDown ? 'No traffic' : app.status.latencyMs != null ? `${app.status.latencyMs} ms` : 'Working'
+				note: pending ? 'Checking…' : noNetwork ? 'No network' : app.tunnelDown ? 'No traffic' : app.status.latencyMs != null ? `${app.status.latencyMs} ms` : 'Working'
 			}
 		];
 	});

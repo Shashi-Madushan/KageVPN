@@ -8,14 +8,17 @@ use tokio::time::sleep;
 use crate::error::AppError;
 use crate::profile::Profile;
 use crate::state::AppState;
-use crate::{applog, clash, net, session};
+use crate::{applog, clash, net, network_watch, session, traffic};
 
 /// The tag of the outbound group that carries user traffic (see `config::build`).
 const GROUP_TAG: &str = "proxy";
 const VERIFY_ATTEMPTS: u32 = 6;
 const VERIFY_PAUSE: Duration = Duration::from_millis(1500);
-const HEALTHY_EVERY: Duration = Duration::from_secs(15);
-const CONFIRM_AFTER: Duration = Duration::from_secs(3);
+/// Quiet idle-only fallback probe interval; active traffic skips probing entirely.
+const IDLE_CHECK_EVERY: Duration = Duration::from_secs(120);
+/// Recent downstream traffic within this window proves the tunnel is alive without probing.
+pub const TRAFFIC_GRACE: Duration = Duration::from_secs(15);
+const CONFIRM_AFTER: Duration = Duration::from_secs(4);
 const DOWN_EVERY_MAX: Duration = Duration::from_secs(60);
 const FAILURES_BEFORE_DOWN: u32 = 2;
 const FAILURES_BEFORE_RESTART: u32 = 4;
@@ -38,6 +41,8 @@ pub enum Health {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Cause {
+    /// No active Wi-Fi or physical network interface is connected.
+    NoNetwork,
     /// The server did not answer at all (offline, blocked, wrong address or port).
     ServerUnreachable,
     /// The server answered but refused the session (credentials, TLS, protocol settings).
@@ -144,6 +149,36 @@ pub fn recheck() {
     RECHECK.notify_one();
 }
 
+/// Immediately marks the tunnel down because the OS has no active Wi-Fi or Ethernet interface.
+pub fn mark_no_network(app: &AppHandle) {
+    apply(
+        app,
+        &Verdict::Down(Reason {
+            cause: Cause::NoNetwork,
+            message: "No Wi-Fi or network connection.".into(),
+        }),
+    );
+    session::signal_tunnel(app, false);
+}
+
+/// Marks the tunnel healthy without fabricating a latency reading when live traffic proves it works.
+fn mark_healthy_from_traffic(app: &AppHandle) {
+    let current = app.state::<AppState>().status.lock().unwrap().clone();
+    if current.health == Health::Healthy {
+        return;
+    }
+    applog::info("health: tunnel active (live traffic flowing)");
+    session::update(app, |s| {
+        s.health = Health::Healthy;
+        s.reason = None;
+    });
+}
+
+/// Whether a background health probe should be skipped because recent traffic proves the tunnel is alive.
+pub fn should_skip_probe(online: bool, recent_traffic: bool) -> bool {
+    online && recent_traffic
+}
+
 pub fn spawn_monitor(app: AppHandle, pid: u32) {
     tauri::async_runtime::spawn(async move {
         if !verify_first(&app, pid).await {
@@ -152,7 +187,7 @@ pub fn spawn_monitor(app: AppHandle, pid: u32) {
         let mut failures = 0u32;
         loop {
             let wait = match failures {
-                0 => HEALTHY_EVERY,
+                0 => IDLE_CHECK_EVERY,
                 1 => CONFIRM_AFTER,
                 n => (CONFIRM_AFTER * 2u32.pow((n - 1).min(4))).min(DOWN_EVERY_MAX),
             };
@@ -163,9 +198,24 @@ pub fn spawn_monitor(app: AppHandle, pid: u32) {
             if !is_current(&app, pid) {
                 return;
             }
+            if !network_watch::has_physical_network() {
+                mark_no_network(&app);
+                // Stay on a gentle backoff while offline; do not trigger watchdog restarts with no Wi-Fi.
+                failures = 1;
+                continue;
+            }
+            if should_skip_probe(true, traffic::has_recent_traffic(&app, TRAFFIC_GRACE)) {
+                let recovered = failures > 0 || app.state::<AppState>().status.lock().unwrap().health == Health::Down;
+                failures = 0;
+                mark_healthy_from_traffic(&app);
+                if recovered {
+                    session::signal_tunnel(&app, true);
+                }
+                continue;
+            }
             match net::proxy_delay().await {
                 Ok(latency_ms) => {
-                    let recovered = failures > 0;
+                    let recovered = failures > 0 || app.state::<AppState>().status.lock().unwrap().health == Health::Down;
                     failures = 0;
                     apply(&app, &Verdict::Healthy { latency_ms });
                     if recovered {
@@ -173,12 +223,32 @@ pub fn spawn_monitor(app: AppHandle, pid: u32) {
                     }
                 }
                 Err(error) => {
+                    if !network_watch::has_physical_network() {
+                        mark_no_network(&app);
+                        failures = 1;
+                        continue;
+                    }
+                    if traffic::has_recent_traffic(&app, TRAFFIC_GRACE) {
+                        applog::info(format!("health probe timed out under active traffic; keeping tunnel healthy ({error})"));
+                        let recovered = failures > 0 || app.state::<AppState>().status.lock().unwrap().health == Health::Down;
+                        failures = 0;
+                        mark_healthy_from_traffic(&app);
+                        if recovered {
+                            session::signal_tunnel(&app, true);
+                        }
+                        continue;
+                    }
                     failures += 1;
                     applog::warn(format!("health probe failed ({failures}): {error}"));
                     if failures >= FAILURES_BEFORE_DOWN {
                         let verdict = probe(&app).await;
                         if !is_current(&app, pid) {
                             return;
+                        }
+                        if traffic::has_recent_traffic(&app, TRAFFIC_GRACE) {
+                            failures = 0;
+                            mark_healthy_from_traffic(&app);
+                            continue;
                         }
                         apply(&app, &verdict);
                         if matches!(verdict, Verdict::Down(_)) {

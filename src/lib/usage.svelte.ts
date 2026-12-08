@@ -28,6 +28,7 @@ class UsageStore {
 	quota = $state<QuotaStatus | null>(null);
 	settings = $state<UsageSettings | null>(null);
 	today = $state<{ up: number; down: number } | null>(null);
+	todayApps = $state<TopRow[]>([]);
 	/** True until the first load of `today` finishes, so the UI can show a skeleton. */
 	todayLoading = $state(true);
 	loading = $state(false);
@@ -75,11 +76,17 @@ class UsageStore {
 		start.setHours(0, 0, 0, 0);
 		const from = Math.floor(start.getTime() / 1000);
 		try {
-			const report = await usageApi.report({ from, to: from + 86400, bucket: 'day', filters: {}, compare: false });
+			const [report, apps, quota] = await Promise.all([
+				usageApi.report({ from, to: from + 86400, bucket: 'day', filters: {}, compare: false }),
+				usageApi.top({ kind: 'app', from, to: from + 86400, limit: 5, filters: {} }).catch(() => [] as TopRow[]),
+				usageApi.quota().catch(() => null)
+			]);
 			this.today = report.total;
-			this.quota = await usageApi.quota();
+			this.todayApps = apps;
+			this.quota = quota;
 		} catch {
 			this.today = null;
+			this.todayApps = [];
 		} finally {
 			this.todayLoading = false;
 		}

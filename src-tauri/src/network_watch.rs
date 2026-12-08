@@ -46,6 +46,16 @@ pub fn slept(wall: Duration, monotonic: Duration) -> bool {
     wall.saturating_sub(monotonic) >= SLEEP_GAP
 }
 
+/// True when at least one non-virtual physical network interface (Wi-Fi/Ethernet) has an address.
+pub fn is_online(fingerprint: &[String]) -> bool {
+    !fingerprint.is_empty()
+}
+
+/// Whether the machine currently has an active physical network interface.
+pub fn has_physical_network() -> bool {
+    is_online(&current_fingerprint())
+}
+
 /// What happened between two checks, if anything. A wake outranks an address change.
 pub fn detect(wall: Duration, monotonic: Duration, before: &[String], now: &[String]) -> Option<Change> {
     if slept(wall, monotonic) {
@@ -164,6 +174,13 @@ async fn handle(app: &AppHandle, change: Change) {
     if matches!(*app.state::<AppState>().system_proxy.lock().unwrap(), crate::sysproxy::SystemProxyState::Set { .. }) {
         crate::sysproxy::spawn_sync(app.clone());
     }
+    let online = has_physical_network();
+    if !online {
+        if app.state::<AppState>().status.lock().unwrap().state == State::Connected {
+            crate::health::mark_no_network(app);
+        }
+        return;
+    }
     let manual = app.state::<AppState>().manual_actions.load(std::sync::atomic::Ordering::SeqCst);
     crate::health::recheck();
     let settle = if change == Change::Woke { WAKE_SETTLE } else { NETWORK_SETTLE };
@@ -181,10 +198,18 @@ async fn handle(app: &AppHandle, change: Change) {
         return;
     }
     sleep(settle).await;
+    if !has_physical_network() {
+        crate::health::mark_no_network(app);
+        return;
+    }
     let pid = *app.state::<AppState>().pid.lock().unwrap();
     let Some(pid) = pid else { return };
     for attempt in 0..PROBE_ATTEMPTS {
-        if net::proxy_delay().await.is_ok() {
+        if crate::traffic::has_recent_traffic(app, crate::health::TRAFFIC_GRACE) || net::proxy_delay().await.is_ok() {
+            return;
+        }
+        if !has_physical_network() {
+            crate::health::mark_no_network(app);
             return;
         }
         if attempt + 1 < PROBE_ATTEMPTS {

@@ -6,7 +6,7 @@
 	import { app } from '$lib/app.svelte';
 	import { formatBytes, formatDuration, formatRate, latencyLabel, latencyTone, planSummary, profileFlag } from '$lib/format';
 	import Icon from '$lib/components/Icon.svelte';
-	import MascotButton from '$lib/components/MascotButton.svelte';
+	import Mascot from '$lib/components/Mascot.svelte';
 	import { usage } from '$lib/usage.svelte';
 	import PrivacyToggle from '$lib/components/PrivacyToggle.svelte';
 	import { privacyKey } from '$lib/privacy.svelte';
@@ -23,7 +23,11 @@
 			{ value: 'proxy' as const, label: 'Proxy Only' }
 		].filter((m) => m.value !== 'tun' || platform.info.tun)
 	);
-	const tone = $derived(app.disconnecting ? 'checking' : app.tunnelDown ? 'down' : app.verifying ? 'checking' : app.protectedNow ? 'ok' : 'off');
+	const isConnecting = $derived(app.status.state === 'connecting');
+	const tone = $derived(
+		app.disconnecting ? 'checking' : app.tunnelDown ? 'down' : app.verifying || isConnecting ? 'checking' : app.protectedNow ? 'ok' : 'off'
+	);
+	const mood = $derived(tone === 'ok' ? 'happy' : tone === 'down' ? 'worried' : tone === 'checking' || isConnecting ? 'busy' : 'sleep');
 	const via = $derived(app.connected ? 'tunnel' : 'server');
 	const check = $derived(
 		app.check && app.checkVia === via ? app.check : app.connected && app.delayMs !== null ? { ms: app.delayMs } : undefined
@@ -44,7 +48,7 @@
 	onMount(() => {
 		app.init().then(() => setTimeout(() => usage.loadToday(), 0));
 		const timer = setInterval(() => (now = Math.floor(Date.now() / 1000)), 1000);
-		
+
 		const handleKey = (e: KeyboardEvent) => {
 			if (e.key === 'Escape') api.hideTray();
 		};
@@ -70,23 +74,22 @@
 		...app.profiles.map((p) => ({ value: p.id, label: p.name.replace(/^\p{RI}{2}\s*/u, '') + latencyNote(p.id), icon: profileFlag(p.name, p.server) }))
 	]);
 
-	const isConnecting = $derived(app.status.state === 'connecting');
-	const headline = $derived(
-		app.disconnecting ? 'Disconnecting…' : app.tunnelDown ? 'No internet' : app.verifying ? 'Checking…' : app.protectedNow ? "You're protected" : isConnecting ? 'Connecting…' : "You're not protected"
+	const statusText = $derived(
+		app.disconnecting ? 'Disconnecting…' : app.tunnelDown ? 'No internet' : app.verifying ? 'Checking…' : app.protectedNow ? 'Protected' : isConnecting ? 'Connecting…' : 'Not connected'
 	);
 	const sub = $derived(
 		app.disconnecting
 			? 'Closing the tunnel…'
 			: app.tunnelDown
-			? (app.status.reason?.message ?? 'Traffic is not getting through the tunnel.')
-			: isConnecting
-				? 'Establishing secure tunnel…'
-				: !app.profiles.length
-					? 'Add a server to get started'
-					: app.connected
-						? null
+				? (app.status.reason?.message ?? 'Traffic is not getting through the tunnel.')
+				: isConnecting
+					? 'Establishing secure tunnel…'
+					: !app.profiles.length
+						? 'Add a server to get started'
 						: null
 	);
+	const actionLabel = $derived(app.disconnecting ? 'Disconnecting…' : app.busy ? 'Cancel' : app.connected ? 'Disconnect' : 'Connect');
+	const actionTitle = $derived(app.disconnecting ? 'Disconnecting from VPN…' : app.busy ? 'Cancel connecting' : app.connected ? 'Disconnect from VPN' : 'Connect to VPN');
 	const elapsed = $derived(app.status.since ? formatDuration(Math.max(0, now - app.status.since)) : null);
 	/** What the active server's provider reports: data left and days left, when it reports either. */
 	const plan = $derived.by(() => {
@@ -94,38 +97,72 @@
 		const info = app.subscriptions.find((s) => s.id === subId)?.userInfo;
 		return info ? planSummary(info, now) : null;
 	});
-	const statusText = $derived(
-		app.disconnecting ? 'Disconnecting…' : app.tunnelDown ? 'No internet' : app.verifying ? 'Checking…' : app.protectedNow ? 'Protected' : isConnecting ? 'Connecting…' : 'Not connected'
-	);
-	const activeName = $derived(
-		app.auto.enabled ? 'Auto (fastest)' : (app.activeProfile?.name.replace(/^\p{RI}{2}\s*/u, '') ?? null)
-	);
 </script>
 
 <div class="popover" bind:this={popover}>
-	<button class="icon-btn close" onclick={() => api.hideTray()} aria-label="Close" title="Close (Esc)"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" /></svg></button>
+	<header class="topbar">
+		<span class="brand">{app.info.name || 'Kage VPN'}</span>
+		<button class="icon-btn close" onclick={() => api.hideTray()} aria-label="Close" title="Close (Esc)">
+			<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" /></svg>
+		</button>
+	</header>
 
 	{#if !app.loaded}
 		<div class="skeleton" aria-hidden="true">
-			<div class="center"><Skeleton width="88px" height="88px" radius="50%" /></div>
-			<div class="center"><Skeleton width="170px" height="22px" radius="8px" /></div>
-			<div class="center"><Skeleton width="80px" height="26px" radius="999px" /></div>
-			<Skeleton height="38px" radius="10px" />
-			<Skeleton height="38px" radius="12px" />
+			<Skeleton height="108px" radius="12px" />
+			<Skeleton height="36px" radius="10px" />
+			<Skeleton height="36px" radius="12px" />
 			<Skeleton height="132px" radius="12px" />
 			<Skeleton height="34px" radius="10px" />
 		</div>
 	{:else}
-		<section class="hero {tone}">
-			<MascotButton size={76} />
-			<h1 class="headline {tone}">{headline}</h1>
-			{#if sub}<p class="sub">{sub}{#if isConnecting} · tap to cancel{/if}</p>{/if}
-			{#if app.activeProfile || app.auto.enabled}
-				<button class="ping {latencyTone(check)}" onclick={() => app.checkServer()} disabled={pinging || !app.activeProfile} title={app.connected ? 'Check that traffic flows through the tunnel' : 'Check that the server answers'}>
-					<Icon name="bolt" size={13} /><span class="tabular">{check ? (pinging ? 'Pinging…' : latencyLabel(check)) : 'Test latency'}</span>
+		<section class="card hero {tone}" aria-label="VPN status">
+			<div class="hero-top">
+				<div class="mascot-wrap {tone}" aria-hidden="true">
+					<Mascot {mood} size={52} />
+				</div>
+				<div class="hero-meta">
+					<div class="status-group">
+						<span class="dot {tone}" class:pulse={isConnecting || app.verifying || app.disconnecting} aria-hidden="true"></span>
+						<h1 class="status-title {tone}">{statusText}</h1>
+					</div>
+					{#if app.activeProfile || app.auto.enabled}
+						<button
+							class="ping {latencyTone(check)}"
+							onclick={() => app.checkServer()}
+							disabled={pinging || !app.activeProfile}
+							title={app.connected ? 'Check that traffic flows through the tunnel' : 'Check that the server answers'}
+						>
+							<Icon name="bolt" size={12} /><span class="tabular">{check ? (pinging ? 'Pinging…' : latencyLabel(check)) : 'Test latency'}</span>
+						</button>
+					{/if}
+				</div>
+			</div>
+
+			{#if sub}
+				<p class="sub">{sub}</p>
+			{/if}
+
+			{#if app.profiles.length}
+				<button
+					class="power-btn {tone}"
+					class:connected={app.connected && !app.tunnelDown && !app.disconnecting}
+					disabled={app.disconnecting || (!app.busy && !app.activeProfile)}
+					onclick={() => app.toggle()}
+					aria-label={actionTitle}
+					title={actionTitle}
+					aria-busy={isConnecting || app.disconnecting}
+				>
+					{#if isConnecting}
+						<span class="spinner" aria-hidden="true"></span>
+					{:else}
+						<svg class="power-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M12 2v10" />
+							<path d="M18.4 6.6a9 9 0 1 1-12.8 0" />
+						</svg>
+					{/if}
+					<span>{actionLabel}</span>
 				</button>
-			{:else if !sub && app.profiles.length}
-				<p class="sub">Tap the mascot to connect</p>
 			{/if}
 		</section>
 
@@ -210,25 +247,34 @@
 		backdrop-filter: none;
 		-webkit-backdrop-filter: none;
 	}
+	.topbar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 0 2px;
+	}
+	.brand {
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--fg-muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 	.icon-btn {
-		width: 28px;
-		height: 28px;
+		width: 22px;
+		height: 22px;
 		display: grid;
 		place-items: center;
 		border: 0;
-		border-radius: 7px;
+		border-radius: 50%;
 		background: none;
 		color: var(--fg-muted);
 		font-size: 12px;
-	}
-	.icon-btn.close {
-		position: absolute;
-		top: 4px;
-		right: 6px;
-		z-index: 1;
-		width: 22px;
-		height: 22px;
-		border-radius: 50%;
+		transition: background 0.14s, color 0.14s;
 	}
 	.icon-btn:hover {
 		background: var(--hairline);
@@ -241,59 +287,129 @@
 	.popover > :global(*) {
 		flex-shrink: 0;
 	}
-	.center {
-		display: grid;
-		justify-items: center;
-	}
 	.skeleton {
 		display: grid;
-		gap: 10px;
+		gap: 8px;
 	}
 	.hero {
+		--tone: var(--fg-muted);
 		display: flex;
 		flex-direction: column;
+		gap: 8px;
+		padding: 10px;
+		transition: background 0.2s, border-color 0.2s;
+	}
+	.hero.ok {
+		--tone: var(--ok);
+		background: color-mix(in srgb, var(--ok) 8%, var(--surface));
+		border-color: color-mix(in srgb, var(--ok) 28%, var(--hairline));
+	}
+	.hero.checking {
+		--tone: var(--warn);
+		background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+		border-color: color-mix(in srgb, var(--warn) 28%, var(--hairline));
+	}
+	.hero.down {
+		--tone: var(--danger);
+		background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+		border-color: color-mix(in srgb, var(--danger) 28%, var(--hairline));
+	}
+	.hero-top {
+		display: flex;
 		align-items: center;
-		gap: 4px;
-		text-align: center;
+		gap: 10px;
 	}
-	.headline {
-		margin: 0;
-		font-size: 14px;
-		font-weight: 800;
-		letter-spacing: 0.03em;
-		text-transform: uppercase;
+	.mascot-wrap {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 54px;
+		height: 54px;
+		border-radius: 14px;
+		background: radial-gradient(closest-side, color-mix(in srgb, var(--tone) 18%, transparent), transparent);
 	}
-	.headline.ok {
-		color: var(--ok-text);
+	.hero-meta {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 5px;
+		min-width: 0;
+		flex: 1;
 	}
-	.headline.checking {
-		color: var(--warn);
-	}
-	.headline.down {
-		color: var(--danger);
-	}
-	.sub {
-		margin: -2px 0 0;
+	.status-group {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		min-width: 0;
 		max-width: 100%;
-		font-size: 12px;
+	}
+	.dot {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--fg-muted);
+		transition: background 0.2s, box-shadow 0.2s;
+	}
+	.dot.ok {
+		background: var(--ok);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
+	}
+	.dot.checking {
+		background: var(--warn);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent);
+	}
+	.dot.down {
+		background: var(--danger);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent);
+	}
+	.dot.pulse {
+		animation: dot-pulse 1.3s ease-in-out infinite;
+	}
+	.status-title {
+		margin: 0;
+		font-size: 13.5px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+		color: var(--fg);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	.status-title.ok {
+		color: var(--ok-text);
+	}
+	.status-title.checking {
+		color: var(--warn);
+	}
+	.status-title.down {
+		color: var(--danger);
+	}
+	.sub {
+		margin: -3px 0 0;
+		max-width: 100%;
+		font-size: 11.5px;
+		line-height: 1.35;
 		color: var(--fg-muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.ping {
 		--c: var(--fg-muted);
+		flex: none;
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
-		min-height: 24px;
-		padding: 0 12px;
-		border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+		gap: 4px;
+		min-height: 22px;
+		padding: 0 8px;
+		border: 1px solid color-mix(in srgb, var(--c) 32%, transparent);
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--c) 12%, transparent);
+		background: color-mix(in srgb, var(--c) 10%, transparent);
 		color: var(--c);
-		font-size: 11.5px;
+		font-size: 11px;
 		font-weight: 700;
+		transition: background 0.14s, border-color 0.14s;
 	}
 	.ping.ok {
 		--c: var(--ok-text);
@@ -305,7 +421,81 @@
 		--c: var(--danger);
 	}
 	.ping:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--c) 20%, transparent);
+		background: color-mix(in srgb, var(--c) 18%, transparent);
+	}
+	.power-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		width: 100%;
+		height: 36px;
+		padding: 0 12px;
+		border: 1px solid transparent;
+		border-radius: 9px;
+		background: var(--accent);
+		color: #fff;
+		font-size: 13px;
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+	}
+	.power-btn:hover:not(:disabled) {
+		filter: brightness(1.06);
+	}
+	.power-btn:active:not(:disabled) {
+		transform: scale(0.985);
+	}
+	.power-btn.connected {
+		background: var(--surface-strong);
+		border-color: color-mix(in srgb, var(--ok) 32%, var(--hairline));
+		color: var(--fg);
+	}
+	.power-btn.connected:hover:not(:disabled) {
+		filter: none;
+		background: color-mix(in srgb, var(--danger) 12%, var(--surface-strong));
+		border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+		color: var(--danger);
+	}
+	.power-btn.checking {
+		background: color-mix(in srgb, var(--warn) 16%, var(--surface-strong));
+		border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+		color: var(--warn);
+	}
+	.power-btn.checking:hover:not(:disabled) {
+		filter: none;
+		background: color-mix(in srgb, var(--warn) 24%, var(--surface-strong));
+	}
+	.power-btn.down {
+		background: color-mix(in srgb, var(--danger) 14%, var(--surface-strong));
+		border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+		color: var(--danger);
+	}
+	.power-btn.down:hover:not(:disabled) {
+		filter: none;
+		background: color-mix(in srgb, var(--danger) 22%, var(--surface-strong));
+	}
+	.power-icon {
+		flex: none;
+	}
+	.spinner {
+		width: 13px;
+		height: 13px;
+		border-radius: 50%;
+		border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+		border-top-color: currentColor;
+		animation: spin 0.75s linear infinite;
+	}
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	@keyframes dot-pulse {
+		50% {
+			opacity: 0.4;
+			transform: scale(0.88);
+		}
 	}
 	.pick {
 		display: flex;

@@ -105,8 +105,8 @@
 		background: var(--hairline);
 	}
 	button.active {
-		background: color-mix(in srgb, var(--accent) 18%, transparent);
-		color: var(--accent);
+		background: var(--sidebar-active-bg);
+		color: var(--sidebar-active-fg);
 		font-weight: 600;
 	}
 	@media (max-width: 759px) {
