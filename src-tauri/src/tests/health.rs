@@ -46,3 +46,11 @@ fn udp_protocols_skip_the_tcp_check() {
     assert!(needs_tcp_check("shadowsocks"));
     assert!(needs_tcp_check("ssh"));
 }
+
+#[test]
+fn active_traffic_skips_probe_only_when_physical_network_is_online() {
+    assert!(should_skip_probe(true, true));
+    assert!(!should_skip_probe(true, false));
+    assert!(!should_skip_probe(false, true));
+    assert!(!should_skip_probe(false, false));
+}

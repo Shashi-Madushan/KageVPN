@@ -11,9 +11,10 @@ use crate::applog;
 use crate::state::AppState;
 
 const CAPACITY: usize = 2000;
-/// A sing-box log past this size is set aside and restarted. At debug level it grows by several
-/// megabytes an hour, and nothing else shrinks it while a connection stays up.
 const MAX_LOG_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_READ_PER_POLL: u64 = 2 * 1024 * 1024;
+/// A line longer than this without an end is not a log line; it is dropped instead of kept growing.
+const MAX_PENDING_BYTES: usize = 256 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(400);
 /// At most this many lines go to the UI per poll; a traffic burst can log thousands.
 const MAX_LINES_PER_POLL: usize = 300;
@@ -119,21 +120,14 @@ impl LogBuffer {
     }
 }
 
-/// Keeps the log from growing for as long as a connection lives: past `cap` bytes the file is
-/// copied to `<name>.log.prev` and emptied. sing-box opens it for appending, so it simply carries
-/// on writing at the new start. Returns whether the file was restarted.
 pub fn trim_if_large(path: &std::path::Path, cap: u64) -> bool {
     if !std::fs::metadata(path).is_ok_and(|m| m.len() > cap) {
         return false;
     }
-    // Keep the newest run as evidence. Emptying the file matters more than the copy, so a full
-    // disk (where the copy fails) still gets its space back.
     let _ = std::fs::copy(path, path.with_extension("log.prev"));
     std::fs::OpenOptions::new().write(true).open(path).and_then(|file| file.set_len(0)).is_ok()
 }
 
-/// Empties the log and the copy of the previous run. The file is truncated rather than removed so
-/// that the tailer, and a root-owned sing-box that may still hold it open, carry on working.
 pub fn erase_files(path: &std::path::Path) {
     let _ = std::fs::remove_file(path.with_extension("log.prev"));
     let _ = std::fs::OpenOptions::new().write(true).open(path).and_then(|file| file.set_len(0));
@@ -141,14 +135,21 @@ pub fn erase_files(path: &std::path::Path) {
 
 pub fn spawn_tailer(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        let mut current = std::path::PathBuf::new();
         let mut offset = 0u64;
         let mut pending = String::new();
 
         loop {
             tokio::time::sleep(POLL_INTERVAL).await;
             let state = app.state::<AppState>();
-            let lines = read_new_lines(&state.paths.log_file(), &mut offset, &mut pending);
-            if trim_if_large(&state.paths.log_file(), MAX_LOG_BYTES) {
+            let log_path = state.paths.active_log_file();
+            if log_path != current {
+                current = log_path.clone();
+                offset = 0;
+                pending.clear();
+            }
+            let lines = read_new_lines(&log_path, &mut offset, &mut pending);
+            if trim_if_large(&log_path, MAX_LOG_BYTES) {
                 applog::info("sing-box.log passed its size limit: kept as sing-box.log.prev and restarted");
                 offset = 0;
                 pending.clear();
@@ -166,8 +167,6 @@ pub fn spawn_tailer(app: AppHandle) {
     });
 }
 
-/// Keeps every warning and error plus the newest lines, up to `cap` of the rest; returns how many
-/// lines were dropped. A burst of per-connection INFO lines would otherwise flood the UI.
 fn cap_lines(lines: Vec<LogLine>, cap: usize) -> (Vec<LogLine>, usize) {
     if lines.len() <= cap {
         return (lines, 0);
@@ -198,8 +197,15 @@ fn read_new_lines(path: &std::path::Path, offset: &mut u64, pending: &mut String
         return Vec::new();
     }
 
+    if len - *offset > MAX_READ_PER_POLL {
+        *offset = len - MAX_READ_PER_POLL;
+        pending.clear();
+        if file.seek(SeekFrom::Start(*offset)).is_err() {
+            return Vec::new();
+        }
+    }
     let mut bytes = Vec::new();
-    if file.read_to_end(&mut bytes).is_err() {
+    if file.take(MAX_READ_PER_POLL).read_to_end(&mut bytes).is_err() {
         return Vec::new();
     }
     *offset += bytes.len() as u64;
@@ -212,6 +218,9 @@ fn read_new_lines(path: &std::path::Path, offset: &mut u64, pending: &mut String
         if !line.is_empty() {
             lines.push(LogLine::parse(line));
         }
+    }
+    if pending.len() > MAX_PENDING_BYTES {
+        pending.clear();
     }
     lines
 }

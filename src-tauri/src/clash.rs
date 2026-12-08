@@ -109,8 +109,6 @@ struct ProxiesResponse {
     proxies: std::collections::HashMap<String, serde_json::Value>,
 }
 
-/// The outbound tags the running engine knows. Servers added after connecting, or beyond the
-/// number a config holds, are not among them and have to be measured some other way.
 pub async fn known_tags(app: &AppHandle) -> Result<std::collections::HashSet<String>> {
     let response = request(app, reqwest::Method::GET, "/proxies")?.send().await?.error_for_status()?;
     Ok(response.json::<ProxiesResponse>().await?.proxies.into_keys().collect())
@@ -122,7 +120,7 @@ pub async fn node_delay(app: &AppHandle, profile_id: &str) -> Result<u64> {
 
 /// Delay of an outbound or group measured by sing-box itself, independent of the system route.
 pub async fn delay_by_tag(app: &AppHandle, tag: &str) -> Result<u64> {
-    let path = format!("/proxies/{tag}/delay?url={DELAY_URL}&timeout={DELAY_TIMEOUT_MS}");
+    let path = format!("/proxies/{}/delay?url={DELAY_URL}&timeout={DELAY_TIMEOUT_MS}", segment(tag));
     let response = request(app, reqwest::Method::GET, &path)?.send().await?.error_for_status()?;
     Ok(response.json::<DelayResponse>().await?.delay)
 }
@@ -134,7 +132,7 @@ pub async fn connections(app: &AppHandle) -> Result<Vec<Connection>> {
 }
 
 pub async fn close_connection(app: &AppHandle, id: &str) -> Result<()> {
-    request(app, reqwest::Method::DELETE, &format!("/connections/{id}"))?.send().await?;
+    request(app, reqwest::Method::DELETE, &format!("/connections/{}", segment(id)))?.send().await?;
     Ok(())
 }
 
@@ -143,8 +141,13 @@ pub async fn close_all(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+fn segment(value: &str) -> String {
+    const KEEP: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'_');
+    percent_encoding::utf8_percent_encode(value, KEEP).to_string()
+}
+
 fn simplify(raw: RawConnection) -> Connection {
-    let process = raw.metadata.process_path.rsplit('/').next().unwrap_or_default().to_string();
+    let process = raw.metadata.process_path.rsplit(['/', '\\']).next().unwrap_or_default().to_string();
     Connection {
         id: raw.id,
         host: raw.metadata.host,
@@ -158,5 +161,19 @@ fn simplify(raw: RawConnection) -> Connection {
         start: raw.start,
         chain: raw.chains.first().cloned().unwrap_or_default(),
         rule: raw.rule,
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::segment;
+
+    #[test]
+    fn an_id_cannot_climb_out_of_its_path_or_start_a_query() {
+        assert_eq!(segment("node-1f0e_ab"), "node-1f0e_ab", "real ids and tags are left as they are");
+        for hostile in ["..", "../configs", "a/b", "a?b=c", "a#b", "a%2fb", "x y"] {
+            let encoded = segment(hostile);
+            assert!(!encoded.contains(['/', '?', '#', ' ', '.']), "{hostile} became {encoded}");
+        }
     }
 }

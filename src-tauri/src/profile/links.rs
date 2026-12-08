@@ -1,6 +1,3 @@
-//! Turns pasted text, subscriptions and the share button into profiles and back, by
-//! looking up the protocol that owns a link's scheme in the registry.
-
 use super::{common::invalid, def, formats, wireguard, Profile, ProtocolId, REGISTRY};
 use crate::error::Result;
 
@@ -15,8 +12,6 @@ fn is_link(token: &str) -> bool {
     protocol_of(token).is_some()
 }
 
-/// Link schemes people meet in subscriptions that this app cannot run yet. Naming them lets the
-/// import say why servers were skipped instead of leaving a mystery.
 const UNSUPPORTED: &[&str] = &["ssr", "socks", "socks4", "socks5", "anytls", "juicity", "mieru"];
 
 fn unsupported_scheme(token: &str) -> Option<&'static str> {
@@ -39,9 +34,6 @@ pub fn parse_link(link: &str) -> Result<Profile> {
     def(protocol).parse(link)
 }
 
-/// Splits pasted text into links. They usually sit one per line, but a name after `#` may hold
-/// unencoded spaces (`#My Server`) and some people paste several links on one line, so a link runs
-/// until the next link starts. Words after a link that has no `#` are not part of it.
 fn split_links(text: &str) -> Vec<String> {
     let mut links = Vec::new();
     for line in clean(text).lines() {
@@ -60,8 +52,6 @@ fn split_links(text: &str) -> Vec<String> {
     links
 }
 
-/// What a block of text held: the servers, why entries were skipped (one per entry), and notes
-/// about servers that were imported with something filled in.
 #[derive(Default)]
 pub struct Parsed {
     pub profiles: Vec<Profile>,
@@ -86,8 +76,6 @@ impl Parsed {
     }
 }
 
-/// Parses every supported link in a block of text, or every server in a sing-box or Clash
-/// configuration file, or the one server of a WireGuard (wg-quick) file.
 pub fn parse_all(text: &str) -> Parsed {
     parse_all_named(text, None)
 }

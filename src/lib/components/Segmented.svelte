@@ -53,7 +53,6 @@
 			background 0.15s,
 			color 0.15s;
 	}
-	/* The chosen option has to stand out in both themes: an accent tint and ring, not just a slightly lighter grey. */
 	button.active {
 		background: color-mix(in srgb, var(--accent) 24%, var(--surface-strong));
 		color: var(--fg);

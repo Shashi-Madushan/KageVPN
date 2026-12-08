@@ -24,7 +24,6 @@ export function formatBytes(bytes: number): string {
 /** A speed with a unit, always rounded, never a raw float. */
 export const formatRate = (bytesPerSecond: number) => `${formatBytes(bytesPerSecond)}/s`;
 
-/** Like `formatRate`, but a dash when nothing is moving, for tables where idle rows should look quiet. */
 export const formatRateOrDash = (bytesPerSecond: number) => (Number.isFinite(bytesPerSecond) && bytesPerSecond >= 1 ? formatRate(bytesPerSecond) : '—');
 
 type LatencyTone = 'ok' | 'warn' | 'bad' | 'idle';
@@ -126,7 +125,6 @@ export function bypassLines(text: string): string[] {
 	return text.split(/[\n,]/).map((l) => l.trim()).filter(Boolean);
 }
 
-/** Whether text is a WireGuard (wg-quick) file: its first section is [Interface] and it has a [Peer]. */
 export function isWireGuardFile(text: string): boolean {
 	const first = text.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#') && !l.startsWith(';'));
 	return first?.toLowerCase() === '[interface]' && /^\s*\[peer\]\s*$/im.test(text);
@@ -135,11 +133,6 @@ export function isWireGuardFile(text: string): boolean {
 /** Drops a leading emoji flag from a name, since the flag is shown separately. */
 export const stripFlag = (name: string) => name.replace(/^\p{RI}{2}\s*/u, '');
 
-/**
- * A provider's plan in a few words, such as "Plan: 12.4 GB left · 9 days left", from the figures
- * its subscription reports. `total` 0 means unlimited data. `low` is set near the end of either:
- * at 10 percent of the data left, or 7 days before the plan ends (when the first warning comes).
- */
 export function planSummary(info: UserInfo, nowSeconds: number): { text: string; low: boolean } | null {
 	const parts: string[] = [];
 	let low = false;

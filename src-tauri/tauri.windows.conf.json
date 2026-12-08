@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "Kage",
+        "width": 960,
+        "height": 620,
+        "minWidth": 520,
+        "minHeight": 480,
+        "visible": false,
+        "label": "main",
+        "create": false,
+        "decorations": false,
+        "transparent": false,
+        "shadow": true
+      },
+      {
+        "label": "tray",
+        "create": false,
+        "url": "/tray",
+        "width": 272,
+        "height": 450,
+        "decorations": false,
+        "transparent": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "resizable": false,
+        "shadow": true,
+        "focus": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

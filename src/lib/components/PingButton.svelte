@@ -4,7 +4,6 @@
 	import Icon from './Icon.svelte';
 
 	const via = $derived(app.connected ? 'tunnel' : 'server');
-	// Connected, the latency measured on connect is shown until the button is pressed.
 	const check = $derived(
 		app.check && app.checkVia === via
 			? app.check
@@ -37,6 +36,8 @@
 		color: var(--fg);
 		font-size: 11.5px;
 		font-weight: 600;
+		flex: none;
+		white-space: nowrap;
 	}
 	.ping:hover:not(:disabled) {
 		border-color: var(--accent);

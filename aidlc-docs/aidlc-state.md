@@ -78,3 +78,19 @@ Extensions for this round: Security Baseline No, Property-Based Testing No, Resi
 - PR 2 system proxy (branch feature/system-proxy, from PR 1's branch): [x] U5 functional design (approved; construction/u5-system-proxy/functional-design/), [x] U5 code (approved, committed db08ecc), [x] Build and Test (approved); PR https://github.com/Shashi-Madushan/KageVPN/pull/7 merged into dev as b653d13
 - NFR Requirements, NFR Design, Infrastructure Design: SKIP
 Extensions for this round: Security Baseline No, Property-Based Testing No, Resiliency Baseline No.
+
+## Round 5: universal macOS build, QR import, Windows support
+- **Current Stage**: CONSTRUCTION - Windows phase 1 built; waiting for Windows device results (docs/WINDOWS.md)
+- [x] Workspace Detection (resumed; brownfield)
+- [x] Reverse Engineering (reused)
+- [x] Requirements Analysis (approved): inception/requirements/universal-qr-windows-requirements.md (recommended answers used)
+Extensions for this round: Security Baseline No, Property-Based Testing No, Resiliency Baseline No.
+- [-] User Stories (skip)
+- [x] Workflow Planning (approved): inception/plans/universal-qr-windows-execution-plan.md
+- [x] Application Design (Part B): inception/application-design/windows-platform-design.md
+- [-] Units Generation (skip; units in the execution plan)
+### Construction (planned)
+- Part A (branch feature/universal-and-qr): [x] A1 universal build (construction/a1-universal-build/code/summary.md), [x] A2 QR import (construction/a2-qr-import/code/summary.md), [x] Build and Test (in the summaries), committed; PR not opened yet
+- Part B phase 1 (branch feature/windows): [x] W1, [x] W2 (FD + code), [x] W3, [x] W4, [x] W5, [~] Build and Test (Mac side done; Windows device checks pending), PR not opened
+- Part B phase 2 (branch feature/windows-tun, from dev): [x] W6 FD (recommended answers; construction/w6-windows-service/functional-design/business-logic.md), [x] W6 + W7 code (winservice.rs, runner_windows/{service,client,daemon}.rs; Mac tests, clippy, Windows check pass), [~] Build and Test (Windows device checks in docs/WINDOWS.md section 4b pending), PR
+- Part B phase 3: [x] W8 Windows remediation fixes, [x] Build and Test (Rust config tests and Windows GNU library check), PR pending

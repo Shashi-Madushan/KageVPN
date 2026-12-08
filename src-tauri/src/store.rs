@@ -15,8 +15,6 @@ use crate::profile::Profile;
 use crate::settings::{AutoSettings, LogLevel, NetworkSettings, ReliabilitySettings, RoutingSettings, Subscription, UsageSettings};
 
 const SCHEMA_VERSION: u32 = 4;
-/// Fields that describe this Mac rather than the user's setup, so a backup leaves them out and a
-/// restore keeps this Mac's own: installed engines and the subscription device ID.
 const MACHINE_FIELDS: &[&str] = &["cores", "core", "deviceId"];
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -54,8 +52,6 @@ struct Data {
     auto: AutoSettings,
     networks: NetworkSettings,
     subscriptions: Vec<Subscription>,
-    /// Servers this version cannot read, such as a protocol added by a newer version. They are kept
-    /// exactly as they were and offered to the parser again on every start.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unreadable_profiles: Vec<Value>,
     /// A random identifier for this installation, made the first time a subscription asks for it.
@@ -63,16 +59,12 @@ struct Data {
     device_id: Option<String>,
 }
 
-/// Parses the data file. A server that does not parse is set aside instead of making the whole
-/// file unreadable, which would otherwise move every server, subscription and setting away.
 fn parse_data(bytes: &[u8]) -> serde_json::Result<Data> {
     let mut value: Value = serde_json::from_slice(bytes)?;
     sift_profiles(&mut value);
     serde_json::from_value(value)
 }
 
-/// Sorts `profiles` and `unreadableProfiles` together into the servers this version can read and
-/// the ones it cannot, so a server kept earlier comes back as soon as it becomes readable.
 fn sift_profiles(value: &mut Value) {
     let Some(object) = value.as_object_mut() else { return };
     let mut all: Vec<Value> = Vec::new();
@@ -93,8 +85,6 @@ pub struct Store {
     data: Data,
     /// Where an unreadable data file was moved so it can be recovered, if that happened at load.
     recovered: Option<PathBuf>,
-    /// The saved file exists but could neither be read nor moved aside. Saving would destroy it,
-    /// so changes stay in memory and every save reports why.
     locked: bool,
 }
 
@@ -104,15 +94,12 @@ impl Store {
         let (data, recovered) = match fs::read(&path) {
             Ok(bytes) => match parse_data(&bytes) {
                 Ok(data) => (data, None),
-                // Never start over silently: keep the unreadable file next to the new one.
                 Err(_) => {
                     unreadable = true;
                     (Data::default(), quarantine(&path))
                 }
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => (Data::default(), None),
-            // The file is there but cannot be read (permissions, a failing disk). Treating that as
-            // "no data yet" would let the next save replace the user's servers with an empty list.
             Err(_) => {
                 unreadable = true;
                 (Data::default(), quarantine(&path))
@@ -132,8 +119,6 @@ impl Store {
     /// Upgrades older files in place, keeping a copy of the file as it was.
     fn migrate(&mut self) {
         if self.data.schema_version > SCHEMA_VERSION {
-            // Written by a newer version of the app. This one drops the fields it does not know
-            // when it saves, so keep the file as it was first (once).
             let backup = self.path.with_file_name(format!("data.v{}.json", self.data.schema_version));
             if self.path.is_file() && !backup.exists() {
                 let _ = fs::copy(&self.path, backup);
@@ -147,9 +132,6 @@ impl Store {
             let backup = format!("data.v{}.json", self.data.schema_version.max(1));
             let _ = fs::copy(&self.path, self.path.with_file_name(backup));
         }
-        // Servers saved before version 4 keep their fields at the top level, which no protocol
-        // reads any more. They are dropped (the backup above keeps them) and come back on re-import
-        // or the next subscription refresh.
         if self.data.schema_version < 4 {
             self.data.profiles.retain(|p| !p.settings.is_empty());
             self.fix_active();
@@ -183,7 +165,7 @@ impl Store {
     }
 
     pub fn mode(&self) -> Mode {
-        self.data.mode
+        if crate::platform::CURRENT.tun { self.data.mode } else { Mode::Proxy }
     }
 
     pub fn settings(&self) -> Settings {
@@ -259,14 +241,9 @@ impl Store {
         Ok(value)
     }
 
-    /// Replaces the servers, subscriptions and settings with a backup's, keeping this Mac's engines
-    /// and device ID. The file as it was is kept next to it first. Returns how many servers and
-    /// subscriptions the backup held.
     pub fn restore(&mut self, mut backup: Value) -> Result<(usize, usize)> {
         let object = backup.as_object_mut().ok_or_else(|| AppError::Invalid("this file is not a backup".into()))?;
         let version = object.get("schemaVersion").and_then(Value::as_u64).unwrap_or(0);
-        // Anything without a version (an unrelated JSON file) would otherwise read as "no servers,
-        // default settings" and wipe the user's setup.
         if version == 0 {
             return Err(AppError::Invalid("this file is not a backup".into()));
         }
@@ -278,6 +255,13 @@ impl Store {
         }
         sift_profiles(&mut backup);
         let mut incoming: Data = serde_json::from_value(backup).map_err(|e| AppError::Invalid(format!("this backup cannot be read: {e}")))?;
+        crate::config::validate_dns(&incoming.routing.dns)?;
+        crate::config::validate_rules(&incoming.routing.rules)?;
+        crate::rulesets::validate_providers(&incoming.routing.custom_providers)?;
+        crate::sysproxy::bypass_list(&incoming.reliability.bypass)?;
+        for subscription in &incoming.subscriptions {
+            crate::subscriptions::validate_url(&subscription.url)?;
+        }
         if self.path.is_file() {
             fs::copy(&self.path, self.path.with_file_name("data.before-restore.json"))?;
         }
@@ -286,7 +270,6 @@ impl Store {
         self.data = incoming;
         let counts = (self.data.profiles.len(), self.data.subscriptions.len());
         self.fix_active();
-        // A backup from an older version is upgraded the same way an old data file is.
         self.migrate();
         self.save()?;
         Ok(counts)
@@ -358,8 +341,6 @@ impl Store {
         Ok(count)
     }
 
-    /// Adds profiles that are not already saved (same server, port, credentials and transport).
-    /// Returns how many were added and how many were skipped as duplicates.
     pub fn import_unique(&mut self, profiles: Vec<Profile>) -> Result<(usize, usize)> {
         let total = profiles.len();
         let mut fresh: Vec<Profile> = Vec::new();
@@ -423,16 +404,6 @@ impl Store {
         self.save()
     }
 
-    pub fn reorder(&mut self, ids: &[String]) -> Result<()> {
-        let mut ordered: Vec<Profile> = ids
-            .iter()
-            .filter_map(|id| self.data.profiles.iter().find(|p| p.id == *id).cloned())
-            .collect();
-        ordered.extend(self.data.profiles.iter().filter(|p| !ids.contains(&p.id)).cloned());
-        self.data.profiles = ordered;
-        self.save()
-    }
-
     pub fn add_subscription(&mut self, subscription: Subscription) -> Result<()> {
         self.data.subscriptions.push(subscription);
         self.save()
@@ -452,8 +423,6 @@ impl Store {
         self.save()
     }
 
-    /// Syncs a subscription's profiles with a fresh list. Profiles are matched by
-    /// server, port and UUID so ids, names, groups and favorites survive a refresh.
     pub fn sync_subscription(&mut self, subscription_id: &str, fresh: Vec<Profile>) -> Result<(usize, usize)> {
         let key = |p: &Profile| (p.protocol, crate::profile::def(p.protocol).identity(p));
         let (mut added, mut kept) = (0, Vec::new());

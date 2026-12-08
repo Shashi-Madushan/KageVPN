@@ -38,7 +38,6 @@ class CapsStore {
 		try {
 			this.list = await capsApi.list();
 		} catch {
-			// Keep what is shown; the next refresh tries again.
 		}
 	}
 

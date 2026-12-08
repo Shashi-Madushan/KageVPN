@@ -1,10 +1,7 @@
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Moves the data folder an earlier bundle identifier used to `new_dir`, once, so renaming the
-/// app keeps saved servers, settings, usage history and downloaded cores. Does nothing if
-/// `new_dir` already has content or no legacy folder exists. Returns whether anything moved.
 pub fn adopt_legacy_dir(new_dir: &Path, legacy_dirs: &[PathBuf]) -> io::Result<bool> {
     let in_use = fs::read_dir(new_dir).map(|mut entries| entries.next().is_some()).unwrap_or(false);
     if in_use {
@@ -21,6 +18,11 @@ pub fn adopt_legacy_dir(new_dir: &Path, legacy_dirs: &[PathBuf]) -> io::Result<b
     Ok(true)
 }
 
+/// Where the root helper keeps what only root may change; created by the helper itself.
+#[cfg(not(windows))]
+pub const ROOT_RUN_DIR: &str = "/var/run/com.apzur.kage";
+const STDERR_LOG: &str = "sing-box.stderr.log";
+
 #[derive(Clone)]
 pub struct AppPaths {
     data_dir: PathBuf,
@@ -29,6 +31,7 @@ pub struct AppPaths {
 impl AppPaths {
     pub fn new(data_dir: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&data_dir)?;
+        crate::fsutil::restrict_dir(&data_dir);
         Ok(Self { data_dir })
     }
 
@@ -71,9 +74,33 @@ impl AppPaths {
         self.data_dir.join("sing-box.log")
     }
 
-    /// sing-box's stderr and exit status, written by the supervisor or helper script.
+    pub fn active_log_file(&self) -> PathBuf {
+        let own = self.log_file();
+        #[cfg(windows)]
+        {
+            let service = crate::runner::service::logs_dir().join("sing-box.log");
+            let modified = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
+            match (modified(&own), modified(&service)) {
+                (Some(own_time), Some(service_time)) if service_time > own_time => return service,
+                (None, Some(_)) => return service,
+                _ => {}
+            }
+        }
+        own
+    }
+
     pub fn stderr_log(&self) -> PathBuf {
-        self.data_dir.join("sing-box.stderr.log")
+        let own = self.data_dir.join(STDERR_LOG);
+        #[cfg(windows)]
+        let root = crate::runner::service::logs_dir().join(STDERR_LOG);
+        #[cfg(not(windows))]
+        let root = Path::new(ROOT_RUN_DIR).join(STDERR_LOG);
+        let modified = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
+        match (modified(&own), modified(&root)) {
+            (Some(own_time), Some(root_time)) if root_time > own_time => root,
+            (None, Some(_)) => root,
+            _ => own,
+        }
     }
 
     pub fn stop_file(&self) -> PathBuf {
@@ -105,10 +132,6 @@ impl AppPaths {
         self.data_dir.join("blocked")
     }
 
-    pub fn helper_script(&self) -> PathBuf {
-        self.data_dir.join("helper.sh")
-    }
-
     /// Written by the app to ask the root helper for a run; see `runner/helper.sh`.
     pub fn helper_start_file(&self) -> PathBuf {
         self.data_dir.join("helper.start")
@@ -129,23 +152,22 @@ impl AppPaths {
     }
 
     /// Puts the saved proxy settings back; the supervisor runs it if the app dies.
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn system_proxy_script(&self) -> PathBuf {
         self.data_dir.join("system-proxy-restore.sh")
     }
 
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn supervisor_script(&self) -> PathBuf {
         self.data_dir.join("supervisor.sh")
     }
 
-    /// The log file is created by the user so a root-owned sing-box can append to it
-    /// without leaving a file the app can no longer truncate.
     pub fn reset_runtime_files(&self) -> io::Result<()> {
-        // Keep the last run's log as `sing-box.log.prev`: it is the evidence when a run ended badly.
         let log = self.log_file();
         if fs::metadata(&log).map(|m| m.len() > 0).unwrap_or(false) {
             let _ = fs::rename(&log, log.with_extension("log.prev"));
         }
-        File::create(log)?;
+        crate::fsutil::create_private(&log)?;
         match fs::remove_file(self.stop_file()) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),

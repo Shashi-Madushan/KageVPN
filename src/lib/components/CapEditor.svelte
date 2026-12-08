@@ -11,7 +11,6 @@
 
 	const status = $derived(caps.byPath(path));
 
-	// The form starts from the saved cap, or from a sensible new one.
 	const start = untrack(() => caps.byPath(path));
 	const shown = splitBytes(start?.limitBytes ?? 1024 ** 3);
 	let limit = $state(shown.value);

@@ -57,8 +57,6 @@ impl Expiry {
     }
 }
 
-/// Which expiry notice is due now, if any. `announced` is the `(date, stage)` last shown, so each
-/// stage is announced once per expiry date; renewing the subscription gives a new date and starts over.
 pub fn due_expiry_notice(expire: u64, now: u64, announced: (u64, u8)) -> Option<Expiry> {
     if expire == 0 {
         return None;
@@ -74,13 +72,10 @@ pub fn due_expiry_notice(expire: u64, now: u64, announced: (u64, u8)) -> Option<
     } else {
         None
     }?;
-    // Only the latest stage reached is announced, so a plan first seen with 2 days left says so once.
     let seen = if announced.0 == expire { announced.1 } else { 0 };
     (stage.rank() > seen).then_some(stage)
 }
 
-/// Applies the expiry warning that is due for a subscription's stored figures, if any, and
-/// remembers it so it is not shown twice.
 pub fn expiry_pass(subscription: &mut Subscription, now: u64) -> Option<Notice> {
     let expire = subscription.user_info.as_ref()?.expire;
     let stage = due_expiry_notice(expire, now, (subscription.notified_expire, subscription.notified_stage))?;
@@ -111,8 +106,6 @@ fn explain(error: reqwest::Error) -> AppError {
     ))
 }
 
-/// How a subscription asks for its list: the client name it gives and, when the user turned it
-/// on, the device headers for providers that limit devices.
 #[derive(Clone, Debug, Default)]
 pub struct FetchOptions {
     pub user_agent: Option<String>,
@@ -146,9 +139,6 @@ async fn request(url: &str, options: &FetchOptions, through_tunnel: bool) -> std
     request.send().await
 }
 
-/// Why a provider refused the request, in words that say what to do. Device-limited panels mark
-/// their answers with `x-hwid-*` headers; without the device ID they answer 404, which on its own
-/// looks like a wrong link.
 pub fn refusal(status: u16, header: impl Fn(&str) -> bool, sent_device_id: bool) -> Option<String> {
     if header("x-hwid-max-devices-reached") || header("x-hwid-limit") {
         return Some("This subscription has reached its device limit. Remove a device you no longer use in your provider's panel (or ask your provider), then refresh.".into());
@@ -167,15 +157,11 @@ pub fn refusal(status: u16, header: impl Fn(&str) -> bool, sent_device_id: bool)
         500..=599 => " The problem is on the provider's side; try again later.",
         _ => "",
     };
-    // The link is not quoted: it usually carries the account's token.
     Some(format!("The subscription server replied {status}.{hint}"))
 }
 
 async fn fetch(url: &str, options: &FetchOptions) -> Result<Fetched> {
     validate_url(url)?;
-    // Providers are often blocked on the very networks where people need a VPN. If the direct
-    // request cannot connect and a tunnel is up, ask through it (Proxy Only mode would otherwise
-    // fetch directly even while connected).
     let response = match request(url, options, false).await {
         Ok(response) => response,
         Err(error) if error.is_connect() || error.is_timeout() => {
@@ -197,10 +183,9 @@ async fn fetch(url: &str, options: &FetchOptions) -> Result<Fetched> {
         .get("subscription-userinfo")
         .and_then(|v| v.to_str().ok())
         .map(parse_user_info);
-    let body = response.bytes().await.map_err(reqwest::Error::without_url)?;
-    if body.len() > MAX_BODY_BYTES {
-        return Err(AppError::Invalid("the subscription response is too large".into()));
-    }
+    let body = crate::downloads::read_limited(response, MAX_BODY_BYTES)
+        .await
+        .map_err(|e| if matches!(e, AppError::Invalid(_)) { AppError::Invalid("the subscription response is too large".into()) } else { e })?;
     let text = decode_body(&String::from_utf8_lossy(&body));
     let (profiles, mut errors) = parse_many(&text);
     let (profiles, placeholders) = drop_placeholders(profiles);
@@ -212,9 +197,6 @@ async fn fetch(url: &str, options: &FetchOptions) -> Result<Fetched> {
     Ok((profiles, user_info, errors))
 }
 
-/// Providers pad their lists with entries that are not servers ("Remaining traffic: 80 GB") and
-/// point them at 127.0.0.1 or 0.0.0.0. Importing them only adds dead rows. Returns the real servers
-/// and one reason for each entry dropped.
 pub fn drop_placeholders(profiles: Vec<Profile>) -> (Vec<Profile>, Vec<String>) {
     let (mut real, mut reasons) = (Vec::new(), Vec::new());
     for profile in profiles {
@@ -232,10 +214,6 @@ fn is_placeholder(server: &str) -> bool {
     host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
 }
 
-/// When a subscription is next due. A healthy one waits its interval. One that just failed is tried
-/// again sooner, with the wait doubling for each failure in a row (30 minutes, 1 hour, 2 hours, ...)
-/// up to its normal interval, so a dead link is neither left alone for half a day after a hiccup
-/// nor hit every half hour for ever.
 pub fn next_due(subscription: &Subscription) -> u64 {
     let interval = u64::from(subscription.interval_hours.max(1)) * 3600;
     if subscription.failures == 0 {
@@ -288,7 +266,6 @@ pub async fn refresh(app: &AppHandle, id: &str) -> Result<RefreshSummary> {
         (subscription.url, FetchOptions { user_agent: subscription.user_agent, device_id })
     };
 
-    // No lock is held while the download runs; the result is applied to the entry as it is now.
     let outcome = fetch(&url, &options).await;
     let (result, notices) = record_refresh(&mut state.store.lock().unwrap(), id, outcome, now_secs());
     for notice in notices {
@@ -321,9 +298,6 @@ pub enum DataStage {
     UsedUp = 2,
 }
 
-/// Which data warning is due for the provider's figures, and the stage to remember. `total` 0
-/// means the plan has no data limit. A stage is announced once; dropping below 90 percent (a new
-/// period, or a top-up) resets it so the next period warns again.
 pub fn due_data_notice(info: &UserInfo, announced: u8) -> (Option<DataStage>, u8) {
     if info.total == 0 {
         return (None, 0);
@@ -351,9 +325,6 @@ fn format_bytes(bytes: u64) -> String {
     if unit == 0 { format!("{bytes} B") } else { format!("{value:.1} {}", UNITS[unit]) }
 }
 
-/// Applies a download's outcome to the stored subscription. The entry is read again here rather than
-/// reused from before the download, so a change made meanwhile is kept, and a subscription removed
-/// meanwhile does not get its servers back as orphans nobody can delete.
 fn record_refresh(store: &mut Store, id: &str, outcome: Result<Fetched>, now: u64) -> (Result<RefreshSummary>, Vec<Notice>) {
     let Some(mut current) = store.subscriptions().iter().find(|s| s.id == id).cloned() else {
         return (Err(AppError::Invalid("the subscription was removed while it was being refreshed".into())), Vec::new());
@@ -402,8 +373,6 @@ fn days_left(expire: u64, now: u64) -> String {
     }
 }
 
-/// Expiry is a matter of time, not of a download: check the stored dates on every scheduler tick,
-/// so the warning still comes when refreshes are failing or far apart.
 fn check_expiry(app: &AppHandle) {
     let state = app.state::<AppState>();
     let now = now_secs();

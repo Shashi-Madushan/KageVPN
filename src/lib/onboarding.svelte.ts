@@ -8,7 +8,6 @@ function read(): boolean {
 	}
 }
 
-/** First-run tour state. "Seen" is a per-device convenience, so it lives in the webview's storage. */
 class Onboarding {
 	open = $state(false);
 	seen = $state(read());
@@ -29,7 +28,6 @@ class Onboarding {
 		try {
 			localStorage.setItem(KEY, '1');
 		} catch {
-			// private mode or blocked storage: the tour may show again next launch
 		}
 	}
 }

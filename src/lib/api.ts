@@ -8,8 +8,6 @@ export type Level = 'debug' | 'info' | 'warn' | 'error';
 /** A registered protocol id; the list comes from the backend (`protocols`). */
 export type Protocol = 'vless' | 'vmess' | 'trojan' | 'shadowsocks' | 'hysteria2' | 'hysteria' | 'tuic' | 'ssh' | 'wireguard';
 
-/** One server. Everything specific to its protocol is in `settings`; the editor reads and writes
- *  it by the key paths each protocol lists (see `FormField`), so no per-protocol types are needed. */
 export interface Profile {
 	id: string;
 	protocol: Protocol;
@@ -31,7 +29,7 @@ export interface Status {
 	error: string | null;
 	/** Whether the tunnel carries traffic; only meaningful while connected. */
 	health: Health;
-	reason: { cause: 'serverUnreachable' | 'handshake' | 'noTraffic'; message: string } | null;
+	reason: { cause: 'noNetwork' | 'serverUnreachable' | 'handshake' | 'noTraffic'; message: string } | null;
 	latencyMs: number | null;
 	/** Why the last attempt to connect failed. */
 	failure: ErrorInfo | null;
@@ -39,7 +37,6 @@ export interface Status {
 	proxyPort: number | null;
 	/** The kill switch is blocking traffic outside the tunnel right now. */
 	blocked: boolean;
-	/** A stop was asked for and sing-box has not exited yet; `state` is still 'connected' until it has. */
 	disconnecting: boolean;
 	systemProxy?: SystemProxyState;
 }
@@ -154,7 +151,6 @@ export interface RuleSetRef {
 	action: RouteAction;
 }
 
-/** Where country and category lists come from. The addresses contain `{name}`; an empty one means none of that kind. */
 export interface RuleProvider {
 	id: string;
 	name: string;
@@ -246,7 +242,6 @@ export interface AppCap {
 	atLimit: AtLimit;
 }
 
-/** A cap with what the app has used this period. `offer` is `pending` while Block now is on offer. */
 export interface CapStatus {
 	path: string;
 	name: string;
@@ -406,6 +401,7 @@ export interface Snapshot {
 
 export const api = {
 	appInfo: () => invoke<AppInfo>('app_info'),
+	platform: () => invoke<Platform>('platform'),
 	snapshot: () => invoke<Snapshot>('snapshot'),
 	/** `fileName`: a dropped file's name, which names a WireGuard server read from it. */
 	importText: (text: string, fileName?: string) => invoke<ImportSummary>('import_text', { text, fileName: fileName ?? null }),
@@ -414,7 +410,6 @@ export const api = {
 	duplicateProfile: (id: string) => invoke<Profile>('duplicate_profile', { id }),
 	setFavorite: (id: string, favorite: boolean) => invoke<void>('set_favorite', { id, favorite }),
 	setGroup: (id: string, group: string | null) => invoke<void>('set_group', { id, group }),
-	reorderProfiles: (ids: string[]) => invoke<void>('reorder_profiles', { ids }),
 	profileLink: (id: string) => invoke<string>('profile_link', { id }),
 	profileQr: (id: string) => invoke<string>('profile_qr', { id }),
 	setAuto: (settings: AutoSettings) => invoke<void>('set_auto', { settings }),
@@ -514,6 +509,17 @@ export interface CoreRef {
 	runnable: boolean;
 	minVersion: string;
 	requiredFeatures: string[];
+}
+
+/** What this build can do on the OS it runs on (`platform.rs`). */
+export interface Platform {
+	os: 'macos' | 'windows' | 'other';
+	tun: boolean;
+	killSwitch: boolean;
+	rootService: boolean;
+	systemProxy: boolean;
+	appNap: boolean;
+	speedInTray: boolean;
 }
 
 export interface AppInfo {

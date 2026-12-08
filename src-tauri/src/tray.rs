@@ -79,10 +79,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 rect,
+                position,
                 ..
             } = event
             {
-                toggle_popover(tray.app_handle(), rect);
+                toggle_popover(tray.app_handle(), rect, position);
             }
         })
         .build(app)?;
@@ -112,8 +113,6 @@ fn status_text(status: &Status) -> String {
     }
 }
 
-/// The menu's connect button: its text, and whether it can be pressed. While sing-box is being
-/// stopped there is nothing to ask for, so it says so instead of looking connected.
 fn toggle_item(status: &Status) -> (&'static str, bool) {
     if status.disconnecting {
         return ("Disconnecting…", false);
@@ -143,7 +142,29 @@ fn icon(state: State) -> tauri::Result<Image<'static>> {
         State::Connecting => include_bytes!("../icons/tray/connecting.png"),
         State::Connected => include_bytes!("../icons/tray/connected.png"),
     };
-    Image::from_bytes(bytes)
+    Image::from_bytes(bytes).map(for_taskbar)
+}
+
+#[cfg(windows)]
+fn for_taskbar(image: Image<'static>) -> Image<'static> {
+    let light = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("SystemUsesLightTheme"))
+        .is_ok_and(|v| v == 1);
+    let colour = if light { [0x1c, 0x1c, 0x1c] } else { [0xff, 0xff, 0xff] };
+    let (width, height) = (image.width(), image.height());
+    Image::new_owned(tint(image.rgba(), colour), width, height)
+}
+
+#[cfg(not(windows))]
+fn for_taskbar(image: Image<'static>) -> Image<'static> {
+    image
+}
+
+/// Every pixel in `colour`, keeping its transparency.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn tint(rgba: &[u8], colour: [u8; 3]) -> Vec<u8> {
+    rgba.as_chunks::<4>().0.iter().flat_map(|px| [colour[0], colour[1], colour[2], px[3]]).collect()
 }
 
 pub fn set_speed(app: &AppHandle, traffic: Option<Traffic>) {
@@ -174,25 +195,18 @@ fn smooth(traffic: Option<Traffic>) -> Option<(u64, u64)> {
     Some((next.0 as u64, next.1 as u64))
 }
 
-/// Draws the menu bar icon for `state`, adding the speed readout while connected.
-///
-/// The icon and its template flag are applied in one call (`set_icon` followed by
-/// `set_icon_as_template` renders twice on macOS, which shows up as flicker), and a frame
-/// identical to the one on screen is skipped. While connected with the readout enabled the
-/// icon always has the readout's full width, so the menu bar never shifts.
 fn refresh(app: &AppHandle, state: State, traffic: Option<Traffic>) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
     let down = state == State::Connected && TUNNEL_DOWN.load(Ordering::Relaxed);
-    let show = app.state::<AppState>().store.lock().unwrap().settings().show_speed;
+    let show = crate::platform::CURRENT.speed_in_tray && app.state::<AppState>().store.lock().unwrap().settings().show_speed;
     let rates = smooth(traffic.filter(|_| show && state == State::Connected));
 
     let (frame, image) = if down {
-        (Frame::Warning, Image::from_bytes(include_bytes!("../icons/tray/warning.png")))
+        (Frame::Warning, Image::from_bytes(include_bytes!("../icons/tray/warning.png")).map(for_taskbar))
     } else if show && state == State::Connected {
         let (up, down) = rates.unwrap_or((0, 0));
         let (up, down) = (format_rate(up), format_rate(down));
-        let image = icon(State::Connected)
-            .map(|base| speed_icon::compose(&base, &up, &down));
+        let image = icon(State::Connected).map(|base| speed_icon::compose(&base, &up, &down));
         (Frame::Speed { up, down }, image)
     } else {
         (Frame::Plain(state), icon(state))
@@ -224,15 +238,10 @@ fn format_rate(bytes_per_second: u64) -> String {
     } else if value < 10.0 * MIB {
         format!("{:.1}M", value / MIB)
     } else {
-        // The readout has five cells; "120.0M" would lose its unit.
         format!("{:.0}M", value / MIB)
     }
 }
 
-/// The window with this label, building it from `tauri.conf.json` when it does not exist.
-///
-/// Windows are declared with `create: false` and destroyed when hidden, so the WebView (tens of
-/// megabytes of WebKit helper processes) only exists while the user can see it.
 fn window_or_create(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
     if let Some(window) = app.get_webview_window(label) {
         return Some(window);
@@ -244,7 +253,6 @@ fn window_or_create(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
 pub fn show_main_window(app: &AppHandle) {
     hide_popover(app);
     if let Some(window) = window_or_create(app, "main") {
-        // The app is menu-bar only (LSUIElement); it gets a Dock icon while its window is open.
         #[cfg(target_os = "macos")]
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         let _ = window.show();
@@ -289,7 +297,7 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-fn toggle_popover(app: &AppHandle, anchor: Rect) {
+fn toggle_popover(app: &AppHandle, anchor: Rect, cursor: PhysicalPosition<f64>) {
     if let Some(window) = app.get_webview_window(POPOVER) {
         if window.is_visible().unwrap_or(false) {
             let _ = window.hide();
@@ -302,31 +310,46 @@ fn toggle_popover(app: &AppHandle, anchor: Rect) {
     }
     POPOVER_GEN.fetch_add(1, Ordering::Relaxed);
     let Some(window) = window_or_create(app, POPOVER) else { return };
-    place_below(app, &window, anchor);
+    place_below(app, &window, anchor, cursor);
     let _ = window.show();
     let _ = window.set_focus();
 }
 
-fn place_below(app: &AppHandle, window: &tauri::WebviewWindow, anchor: Rect) {
+fn place_below(app: &AppHandle, window: &tauri::WebviewWindow, anchor: Rect, cursor: PhysicalPosition<f64>) {
     let scale = window.scale_factor().unwrap_or(1.0);
-    let position = anchor.position.to_physical::<f64>(scale);
-    let size = anchor.size.to_physical::<f64>(scale);
+    let mut position = anchor.position.to_physical::<f64>(scale);
+    let mut size = anchor.size.to_physical::<f64>(scale);
+    if size.width < 1.0 || size.height < 1.0 || (position.x == 0.0 && position.y == 0.0) {
+        position = cursor;
+        size = tauri::PhysicalSize::new(1.0, 1.0);
+    }
     let Ok(window_size) = window.outer_size() else { return };
 
     let center_x = position.x + size.width / 2.0;
-    let mut x = center_x - f64::from(window_size.width) / 2.0;
-    let y = position.y + size.height + POPOVER_GAP * scale;
-
-    if let Ok(Some(monitor)) = app.monitor_from_point(center_x, position.y) {
-        let margin = SCREEN_MARGIN * scale;
-        let left = f64::from(monitor.position().x) + margin;
-        let right = f64::from(monitor.position().x)
-            + f64::from(monitor.size().width)
-            - f64::from(window_size.width)
-            - margin;
-        x = x.clamp(left, right.max(left));
-    }
+    let monitor = app.monitor_from_point(center_x, position.y).ok().flatten().map(|m| {
+        let (origin, extent) = if cfg!(windows) { (&m.work_area().position, &m.work_area().size) } else { (m.position(), m.size()) };
+        (f64::from(origin.x), f64::from(origin.y), f64::from(extent.width), f64::from(extent.height))
+    });
+    let popover = (f64::from(window_size.width), f64::from(window_size.height));
+    let (x, y) = popover_origin((position.x, position.y, size.width, size.height), popover, monitor, scale);
     let _ = window.set_position(PhysicalPosition::new(x as i32, y as i32));
+}
+
+fn popover_origin(anchor: (f64, f64, f64, f64), window: (f64, f64), monitor: Option<(f64, f64, f64, f64)>, scale: f64) -> (f64, f64) {
+    let (ax, ay, aw, ah) = anchor;
+    let (ww, wh) = window;
+    let gap = POPOVER_GAP * scale;
+    let mut x = ax + aw / 2.0 - ww / 2.0;
+    let mut y = ay + ah + gap;
+    if let Some((mx, my, mw, mh)) = monitor {
+        let margin = SCREEN_MARGIN * scale;
+        x = x.clamp(mx + margin, (mx + mw - ww - margin).max(mx + margin));
+        if ay + ah / 2.0 > my + mh / 2.0 {
+            y = (ay - wh - gap).max(my + margin);
+        }
+        y = y.min((my + mh - wh - margin).max(my + margin));
+    }
+    (x, y)
 }
 
 pub fn toggle_connection(app: &AppHandle) {
@@ -342,7 +365,6 @@ pub fn toggle_connection(app: &AppHandle) {
         }
         let result = match state {
             State::Disconnected => session::connect(&app).await,
-            // While it is still starting, disconnecting means "cancel".
             State::Connected | State::Connecting => session::disconnect(&app).await,
         };
         match result {
@@ -355,8 +377,6 @@ pub fn toggle_connection(app: &AppHandle) {
     });
 }
 
-/// Checks that the server answers and says so in a notification. While connected the check goes
-/// through the tunnel (so it proves traffic flows); otherwise it is a TCP connect to the server.
 pub fn ping_server(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

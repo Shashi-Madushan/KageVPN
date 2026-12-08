@@ -10,9 +10,6 @@ use crate::error::{AppError, Result};
 use crate::profile::{Profile, ServerKind};
 use crate::settings::{Action, DnsProvider, DnsSettings, LogLevel, RouteMode, RoutingSettings, Rule, RuleKind, RuleSetKind};
 
-/// The ports the app asks for first. When another program holds one, connecting picks a free one
-/// instead (see `net::choose_ports`) and `set_ports` records the choice for everything that talks
-/// to sing-box afterwards.
 pub const DEFAULT_MIXED_PORT: u16 = 2080;
 pub const DEFAULT_CLASH_PORT: u16 = 19090;
 static MIXED_PORT: AtomicU16 = AtomicU16::new(DEFAULT_MIXED_PORT);
@@ -37,8 +34,6 @@ pub fn set_proxy_password(password: Option<String>) {
     *PROXY_PASSWORD.lock().unwrap() = password;
 }
 
-/// The local proxy address, with the login when one is set. Every in-app request through the
-/// tunnel must use this, or a protected proxy would refuse it.
 pub fn proxy_url() -> String {
     match PROXY_PASSWORD.lock().unwrap().as_deref() {
         Some(password) => format!("socks5h://{PROXY_USER}:{password}@127.0.0.1:{}", mixed_port()),
@@ -105,7 +100,6 @@ pub fn build(input: &ConfigInput) -> Result<Value> {
         .map(node_tag)
         .unwrap_or_else(|| tags[0].clone());
 
-    // WireGuard servers are endpoints, the rest outbounds; the selector takes both by tag.
     let (mut outbounds, mut endpoints) = (Vec::new(), Vec::new());
     for node in &nodes {
         let entry = node.outbound(&node_tag(&node.id));
@@ -132,15 +126,14 @@ pub fn build(input: &ConfigInput) -> Result<Value> {
     }
     let mut inbounds = vec![mixed];
     if input.mode == Mode::Tun {
-        // sing-box only routes an address family into the tunnel when the interface has an address
-        // of that family. With IPv6 off the tunnel is IPv4 only, so apps never try IPv6 through a
-        // server that may not reach it (sites half-load). On a network with native IPv6 that
-        // traffic skips the VPN, which is the cost of the switch being off.
         let address = if input.routing.ipv6 { json!([TUN_ADDRESS_V4, TUN_ADDRESS_V6]) } else { json!([TUN_ADDRESS_V4]) };
-        inbounds.push(json!({ "type": "tun", "tag": "tun-in", "address": address, "auto_route": true }));
+        let mut tun = json!({ "type": "tun", "tag": "tun-in", "address": address, "auto_route": true });
+        if cfg!(windows) {
+            tun["strict_route"] = json!(true);
+        }
+        inbounds.push(tun);
     }
 
-    // Lists are local files, so a missing one is left out rather than failing the connection.
     let rule_sets = available_rule_sets(input.routing, input.rule_sets_dir);
     let mut route = json!({
         "auto_detect_interface": true,
@@ -186,8 +179,6 @@ fn select_nodes<'a>(input: &ConfigInput<'a>) -> Vec<&'a Profile> {
 
 fn route_rules(routing: &RoutingSettings, available: &[(String, PathBuf)]) -> Vec<Value> {
     let mut rules = Vec::new();
-    // Before sniff, so the TUN refuses the v6 SYN itself and browsers fall back to v4 at once.
-    // After sniff the handshake has already completed and the reset only lands at TLS.
     if !routing.ipv6 {
         rules.push(json!({ "ip_version": 6, "action": "reject" }));
     }
@@ -235,10 +226,10 @@ fn rule_json(rule: &Rule) -> Option<Value> {
     Some(json)
 }
 
-/// A pattern for every process inside an app bundle. Browsers and chat apps send most of their
-/// traffic from helper processes deeper in the bundle, so matching the main executable's name
-/// alone would leave that traffic on the default route.
 pub(crate) fn app_path_pattern(bundle: &str) -> String {
+    if bundle.contains('\\') {
+        return format!("(?i)^{}\\\\", quote_meta(bundle.trim_end_matches('\\')));
+    }
     format!("^{}/", quote_meta(bundle.trim_end_matches('/')))
 }
 
@@ -286,8 +277,18 @@ fn available_rule_sets(routing: &RoutingSettings, dir: &Path) -> Vec<(String, Pa
 fn rule_set_definitions(available: &[(String, PathBuf)]) -> Vec<Value> {
     available
         .iter()
-        .map(|(tag, path)| json!({ "type": "local", "tag": tag, "format": "binary", "path": path }))
+        .map(|(tag, path)| json!({ "type": "local", "tag": tag, "format": "binary", "path": rule_set_path(path) }))
         .collect()
+}
+
+#[cfg(windows)]
+fn rule_set_path(path: &Path) -> String {
+    path.to_string_lossy().replace('/', r"\")
+}
+
+#[cfg(not(windows))]
+fn rule_set_path(path: &Path) -> &Path {
+    path
 }
 
 const FAKE_IP_V4: &str = "198.18.0.0/15";
@@ -297,10 +298,6 @@ fn doh(server: &str) -> Value {
     json!({ "type": "https", "tag": "remote", "server": server, "detour": "proxy" })
 }
 
-/// The DNS server for what a person typed in Settings: a bare host (read as DNS over HTTPS) or a
-/// link such as `https://dns.nextdns.io/abc123`, `tls://dns.google`, `quic://dns.adguard-dns.com`,
-/// `udp://8.8.8.8` or `tcp://8.8.8.8`, with an optional port. A DoH path is kept, because personal
-/// endpoints (NextDNS, AdGuard) carry the account in it and without it the wrong resolver answers.
 pub fn custom_dns_server(text: &str) -> Option<Value> {
     let text = text.trim();
     if text.is_empty() {
@@ -330,18 +327,19 @@ pub fn custom_dns_server(text: &str) -> Option<Value> {
     Some(server)
 }
 
-/// Whether a rule names this app or the engine. Blocking either would cut the app's own health
-/// checks, downloads and local proxy traffic, so it is refused rather than saved.
 fn names_the_app_itself(rule: &Rule) -> bool {
-    let value = rule.value.trim().trim_end_matches('/');
-    let name = value.rsplit('/').next().unwrap_or(value);
-    let name = name.strip_suffix(".app").unwrap_or(name).to_lowercase();
+    let value = rule.value.trim().trim_end_matches(['/', '\\']);
+    let name = value.rsplit(['/', '\\']).next().unwrap_or(value).to_lowercase();
+    let name = name.strip_suffix(".app").or_else(|| name.strip_suffix(".exe")).unwrap_or(&name).to_string();
     let own = [crate::app_config::APP_NAME.to_lowercase(), "kage vpn".into(), "kage-vpn".into(), "kage".into(), "sing-box".into()];
     match rule.kind {
         RuleKind::ProcessName => own.contains(&name),
         RuleKind::App => {
             own.contains(&name)
-                || std::env::current_exe().ok().and_then(|exe| crate::apps::bundle_of(&exe.to_string_lossy()).map(str::to_string)).is_some_and(|bundle| bundle == value)
+                || std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| crate::apps::bundle_of(&exe.to_string_lossy()).map(str::to_string))
+                    .is_some_and(|bundle| if cfg!(windows) { bundle.eq_ignore_ascii_case(value) } else { bundle == value })
         }
         _ => false,
     }
@@ -350,7 +348,7 @@ fn names_the_app_itself(rule: &Rule) -> bool {
 /// Refuses an enabled block rule for this app or the engine.
 pub fn validate_rules(rules: &[Rule]) -> Result<()> {
     if let Some(rule) = rules.iter().find(|r| r.enabled && r.action == Action::Block && names_the_app_itself(r)) {
-        let label = rule.value.rsplit('/').next().unwrap_or(&rule.value).trim_end_matches(".app");
+        let label = rule.value.rsplit(['/', '\\']).next().unwrap_or(&rule.value).trim_end_matches(".app").trim_end_matches(".exe");
         return Err(AppError::Invalid(format!(
             "{label} cannot be blocked: this app and its engine need the network for the VPN itself, health checks and downloads"
         )));
@@ -369,8 +367,6 @@ pub fn validate_dns(settings: &DnsSettings) -> Result<()> {
 }
 
 fn dns(routing: &RoutingSettings, mode: Mode) -> Value {
-    // With the VPN idle no traffic uses the server, so lookups do not either: a server that is down
-    // would otherwise leave nothing able to resolve.
     let mut config = dns_servers(&routing.dns, routing.mode != RouteMode::Direct);
     if routing.dns.fake_ip && mode == Mode::Tun && routing.mode != RouteMode::Direct {
         add_fake_ip(&mut config, routing.ipv6);
@@ -381,15 +377,8 @@ fn dns(routing: &RoutingSettings, mode: Mode) -> Value {
     config
 }
 
-/// How long, in seconds, apps and macOS may keep a made-up address. sing-box hands them out with
-/// a 600 s lifetime and forgets them when it stops, so a cached one would point nowhere for up to
-/// ten minutes after a disconnect or a reconnect. A name keeps its address while sing-box runs, so
-/// asking again every second costs one local lookup.
 const FAKE_IP_TTL: u32 = 1;
 
-/// Answers address lookups with made-up addresses that the tunnel maps back to the domain, so the
-/// route and the server see the name and not an address resolved on this Mac. Local names keep
-/// their real answers, and the server's own host is resolved through `default_domain_resolver`.
 fn add_fake_ip(config: &mut Value, ipv6: bool) {
     let mut server = json!({ "type": "fakeip", "tag": "fakeip", "inet4_range": FAKE_IP_V4 });
     if ipv6 {

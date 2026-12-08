@@ -39,7 +39,6 @@
 		pos = {
 			left: r.left,
 			right: window.innerWidth - r.right,
-			// A trigger in the right half grows its menu leftwards so long labels stay on screen.
 			end: r.left + r.width / 2 > window.innerWidth / 2,
 			width: r.width,
 			top: r.bottom + 4,

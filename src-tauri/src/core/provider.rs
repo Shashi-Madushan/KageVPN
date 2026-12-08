@@ -59,7 +59,6 @@ impl DownloadProvider for CoreProvider {
         let spec = self.spec;
         let state = app.state::<AppState>();
 
-        // Validate the user's current servers against the new binary before it is used.
         let check_config = {
             let store = state.store.lock().unwrap();
             let profiles = store.profiles().to_vec();

@@ -1,6 +1,3 @@
-//! The apps installed on this Mac, for picking one in a routing rule instead of typing the name of
-//! its executable.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -17,8 +14,6 @@ pub struct InstalledApp {
     pub bundle_id: Option<String>,
 }
 
-/// Where apps live. Folders inside them that are not apps themselves (`/Applications/Setapp`,
-/// `/Applications/Utilities`) are looked into one level deep.
 fn roots() -> Vec<PathBuf> {
     let mut roots = vec![PathBuf::from("/Applications"), PathBuf::from("/System/Applications")];
     if let Some(home) = std::env::var_os("HOME") {
@@ -86,6 +81,9 @@ fn stem(bundle: &Path) -> String {
 /// The icon file name an app's `Info.plist` names, with the `.icns` ending macOS leaves out.
 pub fn icon_file_name(info: &plist::Dictionary) -> Option<String> {
     let name = info.get("CFBundleIconFile").and_then(|v| v.as_string()).map(str::trim).filter(|n| !n.is_empty())?;
+    if name.contains(['/', '\\']) || name.contains("..") {
+        return None;
+    }
     Some(if name.to_lowercase().ends_with(".icns") { name.to_string() } else { format!("{name}.icns") })
 }
 
@@ -95,8 +93,6 @@ fn cache_name(bundle: &Path) -> String {
     format!("{flat}.png")
 }
 
-/// The app's icon as a small `data:` PNG, made once with `sips` and kept in `cache`. `None` when the
-/// app has no icon or the conversion fails; the caller shows the app's initial instead.
 pub fn icon_data_url(bundle: &Path, cache: &Path) -> Option<String> {
     if !is_bundle(bundle) {
         return None;
@@ -123,8 +119,6 @@ pub fn icon_data_url(bundle: &Path, cache: &Path) -> Option<String> {
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
-/// The app a running process belongs to: the outermost `.app` in its path, so a helper deep inside
-/// (`.../Google Chrome.app/Contents/Frameworks/.../Google Chrome Helper.app/...`) counts as the app.
 pub fn bundle_of(process_path: &str) -> Option<&str> {
     let end = process_path.find(".app/").map(|i| i + ".app".len())?;
     Some(&process_path[..end]).filter(|bundle| bundle.starts_with('/'))

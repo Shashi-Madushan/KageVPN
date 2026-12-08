@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { core } from '$lib/core.svelte';
+	import { platform } from '$lib/platform.svelte';
 	import { STAGES } from '$lib/downloads.svelte';
 	import { app } from '$lib/app.svelte';
 	import { formatBytes } from '$lib/format';
 	import { compareVersions } from '$lib/version';
 	import HeaderActions from './HeaderActions.svelte';
+	import ProgressBar from './ProgressBar.svelte';
 	import Segmented from './Segmented.svelte';
 	import Select from './Select.svelte';
 	import type { Channel, Release, UpdatePolicy } from '$lib/api';
@@ -183,6 +185,10 @@
 				</div>
 			{/each}
 
+			{#if core.checkError}
+				<div class="item note" role="row"><span class="grow">{core.checkError}</span></div>
+			{/if}
+
 			{#each available as release (release.version)}
 				{@const rel = relation(release)}
 				<div class="item avail" role="row">
@@ -203,10 +209,8 @@
 								<p class="warn">This release has no published checksum, so its download cannot be verified.</p>
 							{/if}
 							{#if core.installing === release.version}
-								<div class="progress" aria-label="Install progress">
-									<div class="bar" style:width={percent === null ? '100%' : `${percent}%`} class:indeterminate={percent === null}></div>
-								</div>
-								<span class="sub">{core.progress ? STAGES[core.progress.stage] : 'Starting…'}{percent !== null ? ` ${percent.toFixed(0)}%` : ''}</span>
+								<ProgressBar value={core.progress?.stage === 'download' || !core.progress ? percent : 100} label="Install progress" />
+								<span class="sub">{core.progress ? STAGES[core.progress.stage] : 'Starting…'}{core.progress?.stage === 'download' && core.progress.total > 0 ? ` · ${formatBytes(core.progress.received)} of ${formatBytes(core.progress.total)}` : ''}</span>
 							{/if}
 							{#if release.notes}
 								<button class="linkbtn" onclick={() => (expanded = expanded === release.version ? null : release.version)}>
@@ -229,12 +233,14 @@
 				<span class="grow">When an update is available<span class="sub">Checked once a day. Automatic installs only replace the engine this app downloaded, and take effect while disconnected.</span></span>
 				<Select options={policies} value={status?.settings.updatePolicy ?? 'ask'} label="Update policy" onchange={(p: UpdatePolicy) => core.setPolicy(p)} />
 			</div>
+			{#if platform.isMac}
 			<div class="item">
 				<span class="grow">Upgrade with Homebrew<span class="sub mono">brew upgrade sing-box</span></span>
 				<button class="btn" disabled={core.installing !== null || app.locked} onclick={() => core.brewUpgrade()}>
 					{core.installing === 'brew' ? 'Upgrading…' : 'Run'}
 				</button>
 			</div>
+			{/if}
 		</div>
 	</div>
 </div>
@@ -275,8 +281,6 @@
 		padding-block: 4px;
 		font-size: 11px;
 		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
 		color: var(--fg-muted);
 		background: color-mix(in srgb, var(--hairline) 50%, transparent);
 	}
@@ -342,26 +346,6 @@
 		max-height: 180px;
 		overflow: auto;
 		user-select: text;
-	}
-	.progress {
-		height: 4px;
-		border-radius: 2px;
-		background: var(--hairline);
-		overflow: hidden;
-	}
-	.bar {
-		height: 100%;
-		background: var(--accent);
-		transition: width 0.2s;
-	}
-	.bar.indeterminate {
-		animation: slide 1.1s ease-in-out infinite;
-		transform-origin: left;
-	}
-	@keyframes slide {
-		50% {
-			transform: scaleX(0.35);
-		}
 	}
 	@container (max-width: 500px) {
 		.meta,

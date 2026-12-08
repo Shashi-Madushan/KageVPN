@@ -18,15 +18,11 @@
 
 	<g class="body-group">
 		<circle class="moon" cx="128" cy="112" r="78" />
-		<!-- ninja body -->
 		<path class="ninja" d="M92 214 L104 142 Q128 128 152 142 L164 214 Z" />
-		<!-- arms -->
 		<path class="ninja" d="M104 150 Q86 168 92 190 L104 186 Q104 170 116 160 Z" />
 		<path class="ninja" d="M152 150 Q170 168 164 190 L152 186 Q152 170 140 160 Z" />
-		<!-- scarf -->
 		<rect class="scarf" x="106" y="140" width="44" height="9" rx="4.5" />
 		<path class="scarf" d="M146 144 q18 6 22 22 q-12 -6 -26 -8 z" />
-		<!-- head -->
 		<circle class="head" cx="128" cy="104" r="30" />
 		<rect class="mask" x="102" y="94" width="52" height="19" rx="9.5" />
 
@@ -121,7 +117,6 @@
 		animation-delay: 1.2s;
 	}
 
-	/* mood colours */
 	.sleep {
 		--moon: #c9c6d6;
 		--accent: #9a98ab;
@@ -144,7 +139,6 @@
 		filter: drop-shadow(0 0 12px rgb(229 69 59 / 0.45));
 	}
 
-	/* motion */
 	.body-group {
 		transform-box: fill-box;
 		transform-origin: 50% 100%;

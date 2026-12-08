@@ -1,7 +1,3 @@
-//! Notices when the Mac wakes from sleep or switches networks, and restarts the tunnel if it
-//! stopped working. No extra processes or system frameworks: one cheap check every few seconds.
-
-use std::ffi::CStr;
 use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Manager};
@@ -19,9 +15,6 @@ const NETWORK_SETTLE: Duration = Duration::from_secs(2);
 const START_SETTLE: Duration = Duration::from_secs(5);
 const PROBE_ATTEMPTS: u32 = 2;
 const PROBE_PAUSE: Duration = Duration::from_secs(2);
-/// While a reconnect that gave up is waiting, how often to check whether the server is reachable
-/// again. The internet can come back without any interface change (a router or ISP outage), so
-/// waiting for a network change alone could wait forever.
 const WAITING_POLL: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,6 +46,16 @@ pub fn slept(wall: Duration, monotonic: Duration) -> bool {
     wall.saturating_sub(monotonic) >= SLEEP_GAP
 }
 
+/// True when at least one non-virtual physical network interface (Wi-Fi/Ethernet) has an address.
+pub fn is_online(fingerprint: &[String]) -> bool {
+    !fingerprint.is_empty()
+}
+
+/// Whether the machine currently has an active physical network interface.
+pub fn has_physical_network() -> bool {
+    is_online(&current_fingerprint())
+}
+
 /// What happened between two checks, if anything. A wake outranks an address change.
 pub fn detect(wall: Duration, monotonic: Duration, before: &[String], now: &[String]) -> Option<Change> {
     if slept(wall, monotonic) {
@@ -64,7 +67,9 @@ pub fn detect(wall: Duration, monotonic: Duration, before: &[String], now: &[Str
     }
 }
 
+#[cfg(unix)]
 fn current_fingerprint() -> Vec<String> {
+    use std::ffi::CStr;
     let mut entries = Vec::new();
     // SAFETY: getifaddrs fills a list we only read and always release with freeifaddrs.
     unsafe {
@@ -86,7 +91,6 @@ fn current_fingerprint() -> Vec<String> {
                     libc::AF_INET6 => {
                         let addr = &*(item.ifa_addr as *const libc::sockaddr_in6);
                         let ip = std::net::Ipv6Addr::from(addr.sin6_addr.s6_addr);
-                        // Link-local addresses flap on their own and say nothing about the route out.
                         if (ip.segments()[0] & 0xffc0) != 0xfe80 {
                             entries.push((name, ip.to_string()));
                         }
@@ -101,13 +105,26 @@ fn current_fingerprint() -> Vec<String> {
     fingerprint(entries)
 }
 
+/// The Windows version: every adapter that is up, with its addresses (link-local ones skipped).
+#[cfg(windows)]
+fn current_fingerprint() -> Vec<String> {
+    let entries = crate::winnet::adapters().into_iter().flat_map(|adapter| {
+        let name = format!("if{}", adapter.index);
+        adapter
+            .addresses
+            .into_iter()
+            .filter(|ip| !matches!(ip, std::net::IpAddr::V6(v6) if (v6.segments()[0] & 0xffc0) == 0xfe80))
+            .map(move |ip| (name.clone(), ip.to_string()))
+    });
+    fingerprint(entries)
+}
+
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut wall = SystemTime::now();
         let mut mono = Instant::now();
         let mut known = current_fingerprint();
         let mut last_poll = Instant::now();
-        // The network the Mac is on at launch counts too.
         sleep(START_SETTLE).await;
         let manual = app.state::<AppState>().manual_actions.load(std::sync::atomic::Ordering::SeqCst);
         if app.state::<AppState>().store.lock().unwrap().networks().enabled {
@@ -128,7 +145,6 @@ pub fn spawn(app: AppHandle) {
             known = now;
             if let Some(change) = change {
                 handle(&app, change).await;
-                // Whatever settled during the wait is the new normal.
                 known = current_fingerprint();
                 wall = SystemTime::now();
                 mono = Instant::now();
@@ -155,21 +171,25 @@ async fn resume_if_reachable(app: &AppHandle) {
 
 async fn handle(app: &AppHandle, change: Change) {
     applog::info(format!("network watch: {change:?}"));
-    // A service that came up (Ethernet plugged in) gets the system proxy too.
     if matches!(*app.state::<AppState>().system_proxy.lock().unwrap(), crate::sysproxy::SystemProxyState::Set { .. }) {
         crate::sysproxy::spawn_sync(app.clone());
+    }
+    let online = has_physical_network();
+    if !online {
+        if app.state::<AppState>().status.lock().unwrap().state == State::Connected {
+            crate::health::mark_no_network(app);
+        }
+        return;
     }
     let manual = app.state::<AppState>().manual_actions.load(std::sync::atomic::Ordering::SeqCst);
     crate::health::recheck();
     let settle = if change == Change::Woke { WAKE_SETTLE } else { NETWORK_SETTLE };
-    // A reconnect that gave up while the network was down starts over now that it changed.
     if reliability::take_resume(app) {
         applog::info("network watch: reconnecting after the network returned");
         sleep(settle).await;
         reliability::spawn_reconnect(app.clone());
         return;
     }
-    // Auto-connect by network: acts once the network has settled, unless the user chose by hand.
     if app.state::<AppState>().store.lock().unwrap().networks().enabled {
         sleep(settle).await;
         crate::networks::apply(app, manual).await;
@@ -178,17 +198,29 @@ async fn handle(app: &AppHandle, change: Change) {
         return;
     }
     sleep(settle).await;
+    if !has_physical_network() {
+        crate::health::mark_no_network(app);
+        return;
+    }
     let pid = *app.state::<AppState>().pid.lock().unwrap();
     let Some(pid) = pid else { return };
     for attempt in 0..PROBE_ATTEMPTS {
-        if net::proxy_delay().await.is_ok() {
+        if crate::traffic::has_recent_traffic(app, crate::health::TRAFFIC_GRACE) || net::proxy_delay().await.is_ok() {
+            return;
+        }
+        if !has_physical_network() {
+            crate::health::mark_no_network(app);
             return;
         }
         if attempt + 1 < PROBE_ATTEMPTS {
             sleep(PROBE_PAUSE).await;
         }
     }
-    let why = if change == Change::Woke { "Your Mac woke up" } else { "Your network changed" };
+    let why = if change == Change::Woke {
+        if cfg!(windows) { "Your PC woke up" } else { "Your Mac woke up" }
+    } else {
+        "Your network changed"
+    };
     reliability::restart_tunnel(app, pid, why).await;
 }
 

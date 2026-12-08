@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { platform } from '$lib/platform.svelte';
 	import { feedbackApi, type FeedbackKind } from '$lib/api';
 	import { feedback } from '$lib/feedback.svelte';
 	import Dialog from './Dialog.svelte';
@@ -19,7 +20,6 @@
 	let preview = $state('');
 	let previewError = $state<string | null>(null);
 
-	// Refresh the preview a moment after the draft changes, only while it is visible.
 	$effect(() => {
 		const { input } = feedback;
 		if (!feedback.open || !showPreview) return;
@@ -65,7 +65,7 @@
 				<input type="checkbox" bind:checked={feedback.includeDiagnostics} />
 				<span>
 					Include diagnostics
-					<small>App, engine and macOS versions, connection state and recent logs. Server addresses, IDs and keys are removed.</small>
+					<small>App, engine and {platform.osName} versions, connection state and recent logs. Server addresses, IDs and keys are removed.</small>
 				</span>
 			</label>
 

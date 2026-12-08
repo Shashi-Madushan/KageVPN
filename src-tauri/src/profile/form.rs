@@ -1,6 +1,3 @@
-//! How a protocol's settings are shown in the editor. Each protocol lists its own fields and
-//! the interface renders them, so adding a protocol needs no interface code.
-
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

@@ -8,9 +8,8 @@
 		return cache;
 	}
 
-	/** "Slack" for `/Applications/Slack.app`. */
 	export function appLabel(path: string): string {
-		return path.replace(/\/+$/, '').split('/').pop()?.replace(/\.app$/i, '') || path;
+		return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.replace(/\.app$/i, '') || path;
 	}
 </script>
 
@@ -34,7 +33,6 @@
 		loading = false;
 	});
 
-	// Show the chosen app's name rather than its path.
 	$effect(() => {
 		if (!open) query = value ? (apps.find((a) => a.path === value)?.name ?? appLabel(value)) : '';
 	});

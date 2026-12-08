@@ -23,9 +23,6 @@ pub fn on_unexpected_exit(app: &AppHandle) {
     }
 }
 
-/// Whether trying again could change the outcome. A cancelled password prompt, a missing engine or
-/// a rejected configuration will fail the same way every time, and retrying the first would put
-/// the macOS password dialog back on the screen over and over.
 pub fn worth_retrying(error: &AppError) -> bool {
     !matches!(
         error,
@@ -48,14 +45,9 @@ pub fn should_resume(waiting: bool, state: Conn, auto_reconnect: bool, loop_runn
 pub enum Lift {
     /// Nothing is running: the helper is holding the block between runs and reads the stop file.
     Stop,
-    /// A run is up or starting: the helper reads the ready file while sing-box runs, and a run that
-    /// starts without the kill switch drops the block on its own.
     Ready,
 }
 
-/// Whether a block that is up should be lifted now. The user can turn the kill switch off while it
-/// is blocking (or while a run that has it is still going, which blocks if sing-box dies), and
-/// nothing else would take that block down.
 pub fn unwanted_block(blocked: bool, kill_switch: bool, state: Conn) -> Option<Lift> {
     match (blocked && !kill_switch, state) {
         (false, _) => None,
@@ -64,14 +56,10 @@ pub fn unwanted_block(blocked: bool, kill_switch: bool, state: Conn) -> Option<L
     }
 }
 
-/// Whether turning the kill switch on only takes effect at the next connect. The helper of a TUN
-/// run that started without it has no server list to let through, so it cannot block.
 pub fn kill_switch_waits_for_reconnect(was: bool, now: bool, state: Conn, mode: Mode) -> bool {
     !was && now && state != Conn::Disconnected && mode == Mode::Tun
 }
 
-/// Records that the user connected or disconnected by hand. A reconnect in flight stands down, and
-/// nothing resumes on its own afterwards.
 pub fn user_took_over(app: &AppHandle) {
     let state = app.state::<AppState>();
     state.manual_actions.fetch_add(1, Ordering::SeqCst);
@@ -119,12 +107,10 @@ pub fn spawn_reconnect(app: AppHandle) {
             let result = session::connect(&app).await;
             applog::info(format!("reconnect after {delay}s: {}", result.as_ref().map_or_else(|e| e.to_string(), |_| "ok".into())));
             match result {
-                // Busy means a connection is already starting or up, which is what we wanted.
                 Ok(()) | Err(AppError::Busy) => {
                     outcome = Outcome::Reconnected;
                     break;
                 }
-                // The user cancelled it by hand, so there is nothing left for this loop to do.
                 Err(AppError::Cancelled) => {
                     outcome = Outcome::UserTookOver;
                     break;
@@ -141,8 +127,6 @@ pub fn spawn_reconnect(app: AppHandle) {
         }
         let state = app.state::<AppState>();
         state.reconnecting.store(false, Ordering::SeqCst);
-        // A kill-switch block may still be up from the failed attempts. It stays only while this loop
-        // (or its resume) is still going to try; otherwise nothing would ever release it.
         if matches!(outcome, Outcome::UserTookOver | Outcome::Failed(_)) && state.status.lock().unwrap().state == Conn::Disconnected {
             let _ = crate::runner::request_stop(&state.paths);
         }
@@ -190,9 +174,6 @@ pub fn hotkey_label() -> &'static str {
     HOTKEY
 }
 
-/// Follows the root helper's `blocked` marker and publishes it in the status, so Home can say why
-/// the internet is blocked, and lifts a block left over after the kill switch was turned off.
-/// Costs one `stat` a second.
 pub fn spawn_block_watch(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
@@ -219,8 +200,6 @@ pub fn spawn_block_watch(app: AppHandle) {
     });
 }
 
-/// Ends a kill-switch block the user does not want any more, without a password: the root helper
-/// reads the stop file. Also stops a reconnect in progress, so nothing puts the block back.
 pub async fn unblock(app: &AppHandle) -> Result<()> {
     user_took_over(app);
     let state = app.state::<AppState>();

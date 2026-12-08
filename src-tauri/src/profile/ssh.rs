@@ -1,5 +1,3 @@
-//! SSH as a proxy: sing-box opens an SSH session and forwards connections through it.
-
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -99,7 +97,6 @@ impl ProtocolDef for Ssh {
     }
 
     fn secrets(&self, profile: &Profile) -> Vec<Secret> {
-        // Host keys are public; the user name is not a credential on its own.
         let settings: SshSettings = profile.settings_as().unwrap_or_default();
         [(settings.password, "[password]"), (settings.private_key, "[key]"), (settings.passphrase, "[password]")]
             .into_iter()

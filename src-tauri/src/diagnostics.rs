@@ -98,6 +98,9 @@ pub struct SpeedProgress {
     pub jitter_ms: Option<f64>,
 }
 
+/// The most a lookup service may answer with; these are a few hundred bytes of JSON.
+const SMALL_REPLY: usize = 64 * 1024;
+
 fn direct_client() -> Result<Client> {
     Ok(Client::builder().no_proxy().timeout(Duration::from_secs(12)).build()?)
 }
@@ -108,7 +111,8 @@ fn tunnel_client(timeout: u64) -> Result<Client> {
 }
 
 async fn ip_info(client: &Client) -> Option<IpInfo> {
-    let raw: RawIp = client.get(IP_URL).send().await.ok()?.json().await.ok()?;
+    let response = client.get(IP_URL).send().await.ok()?;
+    let raw: RawIp = serde_json::from_slice(&crate::downloads::read_limited(response, SMALL_REPLY).await.ok()?).ok()?;
     (!raw.ip.is_empty()).then_some(IpInfo { ip: raw.ip, country: raw.country, city: raw.city, org: raw.connection.org })
 }
 
@@ -124,7 +128,10 @@ pub async fn run(connected: bool) -> Diagnostics {
     };
     let dns = match direct_client() {
         Ok(client) => match client.get(DNS_URL).send().await {
-            Ok(response) => response.json::<RawDns>().await.ok().filter(|d| !d.dns.ip.is_empty()),
+            Ok(response) => match crate::downloads::read_limited(response, SMALL_REPLY).await {
+                Ok(body) => serde_json::from_slice::<RawDns>(&body).ok().filter(|d| !d.dns.ip.is_empty()),
+                Err(_) => None,
+            },
             Err(_) => None,
         },
         Err(_) => None,
@@ -145,7 +152,6 @@ fn emit(app: &AppHandle, phase: &'static str, mbps: f64, progress: f64, ping: Op
 /// Latency through the tunnel: the median of a few tiny requests, plus the jitter between them.
 async fn measure_ping(app: &AppHandle) -> Result<(f64, f64)> {
     let client = tunnel_client(6)?;
-    // The first request pays for opening the connection, so it is not counted.
     let _ = client.get(PING_URL).send().await;
 
     let mut samples = Vec::new();
@@ -166,8 +172,6 @@ async fn measure_ping(app: &AppHandle) -> Result<(f64, f64)> {
     Ok(latency_stats(&samples))
 }
 
-/// Runs `workers` parallel streams for a fixed time, streaming a live reading while they go.
-/// Returns the average speed in Mbps over the whole phase.
 async fn measure_phase<F, Fut>(app: &AppHandle, phase: &'static str, workers: usize, ping: (f64, f64), spawn_worker: F) -> Result<f64>
 where
     F: Fn(Arc<AtomicU64>, Arc<AtomicBool>) -> Fut,
@@ -265,8 +269,6 @@ fn note_refusal(error: &reqwest::Error) {
     }
 }
 
-/// What to tell the user when a phase moved no data: the server answered with an error, or it
-/// never answered at all.
 fn no_data_message(refused_status: u16) -> String {
     match refused_status {
         0 => "the speed test server could not be reached through the tunnel".to_string(),

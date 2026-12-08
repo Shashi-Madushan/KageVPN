@@ -66,8 +66,6 @@ impl CoreSettings {
         }
     }
 
-    /// The version a rollback would switch to: the last good one if it is not the active one,
-    /// otherwise the one used before, and only if it is still installed.
     pub fn rollback_target(&self, installed: &[String]) -> Option<String> {
         [&self.good_version, &self.previous_version]
             .into_iter()
@@ -160,7 +158,14 @@ pub fn managed_binary(paths: &AppPaths, spec: &CoreSpec, version: &str) -> PathB
 }
 
 pub fn inspect(spec: &CoreSpec, path: &Path, source: Source) -> Result<CoreInfo> {
-    let output = Command::new(path).args(spec.version_args).output()?;
+    let mut command = Command::new(path);
+    command.args(spec.version_args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(crate::runner::CREATE_NO_WINDOW);
+    }
+    let output = command.output()?;
     if !output.status.success() {
         return Err(AppError::Launch("the binary did not report a version".into()));
     }
@@ -208,8 +213,6 @@ pub fn installed(paths: &AppPaths, spec: &CoreSpec) -> Vec<Installed> {
     found.into_iter().map(|(_, installed)| installed).collect()
 }
 
-/// Removes every installed version except the active one and the rollback target. Returns the
-/// versions removed.
 pub fn remove_old(paths: &AppPaths, spec: &CoreSpec, settings: &CoreSettings) -> Result<Vec<String>> {
     let versions: Vec<String> = installed(paths, spec).into_iter().map(|i| i.version).collect();
     let keep = settings.rollback_target(&versions);
@@ -248,8 +251,47 @@ pub fn locate(spec: &CoreSpec) -> Result<PathBuf> {
         .iter()
         .map(PathBuf::from)
         .chain(on_path)
+        .chain(windows_locations(spec.binary_name))
         .find(|candidate| candidate.is_file())
         .ok_or(AppError::SingBoxMissing)
+}
+
+#[cfg(windows)]
+fn windows_locations(binary: &str) -> Vec<PathBuf> {
+    let under = |var: &str, rest: &str| std::env::var_os(var).map(|base| PathBuf::from(base).join(rest));
+    let mut folders: Vec<PathBuf> = [
+        under("ProgramFiles", "sing-box"),
+        under("LOCALAPPDATA", r"Programs\sing-box"),
+        under("LOCALAPPDATA", r"Microsoft\WinGet\Links"),
+        under("USERPROFILE", r"scoop\shims"),
+        under("USERPROFILE", "sing-box"),
+        under("ProgramData", r"chocolatey\bin"),
+        Some(PathBuf::from(r"C:\sing-box")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|path| path.parent().map(Path::to_path_buf)) {
+        folders.insert(0, exe_dir.join("bin"));
+        folders.insert(1, exe_dir);
+    }
+    if let Some(downloads) = under("USERPROFILE", "Downloads") {
+        let mut unpacked: Vec<PathBuf> = fs::read_dir(downloads)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("sing-box-"))
+            .map(|entry| entry.path())
+            .collect();
+        unpacked.sort_by(|a, b| b.cmp(a));
+        folders.extend(unpacked);
+    }
+    folders.into_iter().map(|folder| folder.join(binary)).collect()
+}
+
+#[cfg(not(windows))]
+fn windows_locations(_binary: &str) -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// Earlier versions kept downloads directly in `core/<version>/`; move them under the core's id.

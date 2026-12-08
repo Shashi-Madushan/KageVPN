@@ -6,7 +6,6 @@
 	const hidden = $derived(privacy.isHidden(id));
 </script>
 
-<!-- Addresses stay in the page but blurred, so layout does not jump when they are shown. -->
 <span class="sensitive" class:hidden aria-hidden={hidden}>{@render children()}</span>
 {#if hidden}<span class="sr-only">Hidden</span>{/if}
 

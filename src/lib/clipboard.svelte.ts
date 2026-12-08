@@ -30,7 +30,6 @@ class ClipboardWatch {
 		try {
 			localStorage.setItem(KEY, value ? '1' : '0');
 		} catch {
-			// storage can be unavailable; the setting then lasts for this session
 		}
 	}
 
@@ -40,7 +39,6 @@ class ClipboardWatch {
 			const text = ((await readText()) ?? '').trim();
 			if (protocols.isLink(text) && !this.dismissed.has(text)) this.offer = text;
 		} catch {
-			// reading can be refused by the system; ignore
 		}
 	}
 

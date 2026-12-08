@@ -23,7 +23,7 @@
 	let rates = $state<Record<string, Tally>>({});
 
 	/** "Google Chrome Helper (Renderer)" belongs to "Google Chrome". */
-	const appName = (process: string) => process.replace(/\s+Helper.*$/, '').trim() || 'Unknown app';
+	const appName = (process: string) => process.replace(/\.exe$/i, '').replace(/\s+Helper.*$/, '').trim() || 'Unknown app';
 
 	/** Turns the change since the last poll into per-app rates and running totals. */
 	function tally(list: LiveConnection[]) {
@@ -102,8 +102,8 @@
 	const columns: { key: SortKey; label: string; num: boolean }[] = [
 		{ key: 'name', label: 'App', num: false },
 		{ key: 'conns', label: 'Conns', num: true },
-		{ key: 'up', label: '↑ Upload', num: true },
-		{ key: 'down', label: '↓ Download', num: true },
+		{ key: 'up', label: '↑ Up', num: true },
+		{ key: 'down', label: '↓ Down', num: true },
 		{ key: 'sent', label: '↑ Sent', num: true },
 		{ key: 'received', label: '↓ Received', num: true }
 	];
@@ -314,8 +314,8 @@
 	}
 	.apps .head,
 	.apps .row {
-		grid-template-columns: minmax(140px, 2fr) 56px repeat(4, minmax(92px, 1fr)) 92px;
-		column-gap: 12px;
+		grid-template-columns: minmax(0, 2fr) 44px repeat(4, minmax(0, 1fr)) 84px;
+		column-gap: 8px;
 	}
 	.apps .head {
 		position: sticky;
@@ -333,6 +333,9 @@
 		text-align: left;
 		padding: 6px 0;
 		white-space: nowrap;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.th.num {
 		text-align: right;
@@ -391,7 +394,7 @@
 		background: var(--hairline);
 		color: var(--fg-muted);
 		font-size: 12px;
-		font-weight: 700;
+		font-weight: 600;
 	}
 	.pill {
 		display: inline-block;
@@ -509,8 +512,6 @@
 	.head {
 		font-size: 11px;
 		color: var(--fg-muted);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
 		border-bottom: 1px solid var(--hairline);
 	}
 	.row + .row {

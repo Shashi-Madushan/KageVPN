@@ -18,7 +18,6 @@
 		final?: number | null;
 	} = $props();
 
-	// The dial is non-linear (like most speed tests) so both 5 Mbps and 500 Mbps read clearly.
 	const SCALE = [0, 5, 10, 25, 50, 100, 250, 500, 1000];
 	const CX = 150;
 	const CY = 140;
@@ -170,10 +169,8 @@
 	.phase {
 		fill: var(--fg-muted);
 		font-size: 11px;
-		font-weight: 650;
-		letter-spacing: 0.08em;
+		font-weight: 500;
 		text-anchor: middle;
-		text-transform: uppercase;
 	}
 	.big {
 		fill: var(--fg);

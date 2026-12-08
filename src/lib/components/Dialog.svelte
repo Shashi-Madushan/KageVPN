@@ -16,7 +16,6 @@
 		subtitle?: string;
 		width?: number;
 		onclose: () => void;
-		/** Hides the title bar so the body can use the whole dialog (the title stays as its accessible name). */
 		bare?: boolean;
 		children: Snippet;
 		footer?: Snippet;
@@ -30,7 +29,6 @@
 		if (!open && dialog.open) dialog.close();
 	});
 
-	// A click on the backdrop lands on the <dialog> element itself, not its content.
 	function onclick(event: MouseEvent) {
 		if (event.target === dialog) onclose();
 	}

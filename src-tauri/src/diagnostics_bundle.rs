@@ -1,6 +1,3 @@
-//! A zip of everything needed to understand a problem, with anything that identifies the user's
-//! servers, subscriptions or machine removed. Saved in Downloads; nothing is sent anywhere.
-
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -51,6 +48,20 @@ fn scrub_json(value: &mut Value) {
     }
 }
 
+pub fn hide_destinations(log: &str) -> String {
+    const MARKERS: [(&str, &str); 3] = [("connection to ", "[destination]"), ("connection from ", "[source]"), ("dns: ", "[hidden]")];
+    log.lines()
+        .map(|line| {
+            MARKERS
+                .iter()
+                .filter_map(|(marker, label)| line.find(marker).map(|at| (at + marker.len(), *label)))
+                .min_by_key(|(end, _)| *end)
+                .map_or_else(|| line.to_string(), |(end, label)| format!("{}{label}", &line[..end]))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn hide_subscriptions(text: &str, urls: &[String]) -> String {
     let mut out = text.to_string();
     for url in urls.iter().filter(|u| u.trim().len() >= 8) {
@@ -82,17 +93,15 @@ pub fn summary(material: &Material) -> String {
 pub fn build(material: &Material) -> Result<Vec<u8>> {
     let config = material.config.as_deref().map(|c| clean_config(c, material)).unwrap_or_else(|| "[no configuration yet]".into());
     let files: [(&str, String); 5] = [
-        ("README.txt", "Kage diagnostics. Server addresses, passwords, keys, user IDs, subscription links and your home folder are replaced with placeholders. Nothing was sent anywhere; this file only exists on your Mac.\n".into()),
+        ("README.txt", "Kage diagnostics. Server addresses, passwords, keys, user IDs, subscription links, the sites your connections went to and your home folder are replaced with placeholders. Nothing was sent anywhere; this file only exists on your device.\n".into()),
         ("summary.txt", summary(material)),
         ("app.log", clean(&material.app_log, material)),
-        ("sing-box.log", clean(&tail(&material.singbox_log, LOG_TAIL_LINES), material)),
+        ("sing-box.log", clean(&hide_destinations(&tail(&material.singbox_log, LOG_TAIL_LINES)), material)),
         ("config.json", config),
     ];
     stored_zip(&files.iter().map(|(name, text)| (*name, text.as_bytes())).collect::<Vec<_>>())
 }
 
-/// A zip with every file stored without compression. Text this size does not need squeezing, and
-/// the format is small enough to write here instead of adding a dependency.
 pub fn stored_zip(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
     fn put16(out: &mut Vec<u8>, v: u16) {
         out.extend_from_slice(&v.to_le_bytes());
@@ -107,7 +116,6 @@ pub fn stored_zip(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
         let mut crc = flate2::Crc::new();
         crc.update(data);
         let offset = u32::try_from(out.len()).map_err(|_| AppError::Invalid("the diagnostics bundle is too large".into()))?;
-        // Local file header: version 20, flags 0 (UTF-8 names are ASCII here), stored, DOS date 1980-01-01.
         for (width, value) in [(32, 0x0403_4b50u32), (16, 20), (16, 0), (16, 0), (16, 0), (16, 0x21)] {
             if width == 32 { put32(&mut out, value) } else { put16(&mut out, value as u16) }
         }
@@ -170,10 +178,11 @@ fn gather(state: &AppState) -> Material {
     let reliability = store.reliability();
     let status = state.status.lock().unwrap().clone();
     let versions = format!(
-        "app {} {}\nmacOS {} ({})\nengine {} {}\nstate {:?}, mode {:?}",
+        "app {} {}\n{} {} ({})\nengine {} {}\nstate {:?}, mode {:?}",
         crate::app_config::APP_NAME,
         crate::app_config::APP_VERSION,
-        crate::device::macos_version(),
+        crate::device::OS_NAME,
+        crate::device::os_version(),
         std::env::consts::ARCH,
         spec.id,
         core_version,
@@ -195,29 +204,50 @@ fn gather(state: &AppState) -> Material {
     );
     Material {
         app_log: read(state.paths.data_dir().join("app.log")),
-        singbox_log: read(state.paths.log_file()),
+        singbox_log: read(state.paths.active_log_file()),
         config: std::fs::read_to_string(state.paths.config_file()).ok(),
         versions,
         settings,
         profiles: store.profiles().to_vec(),
         subscription_urls: store.subscriptions().iter().map(|s| s.url.clone()).collect(),
-        home: std::env::var("HOME").ok(),
+        home: home_dir(),
     }
 }
 
-/// Writes the bundle to `~/Downloads/kage-diagnostics-<time>.zip`.
+fn home_dir() -> Option<String> {
+    #[cfg(windows)]
+    {
+        std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("HOME").ok()
+    }
+}
+
+/// Writes the bundle to the user's Downloads folder as `kage-diagnostics-<time>.zip`.
 #[tauri::command(async)]
-pub fn diagnostics_export(state: State<AppState>) -> Result<Exported> {
+pub fn diagnostics_export(app: tauri::AppHandle, state: State<AppState>) -> Result<Exported> {
+    use tauri::Manager;
     let material = gather(&state);
     let bytes = build(&material)?;
-    let home = std::env::var("HOME").map_err(|_| AppError::Invalid("cannot find your home folder".into()))?;
-    let dir = PathBuf::from(home).join("Downloads");
+    let dir = app.path().download_dir().map_err(|e| AppError::Launch(e.to_string()))?;
     std::fs::create_dir_all(&dir)?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let path = dir.join(format!("kage-diagnostics-{stamp}.zip"));
-    std::fs::write(&path, bytes)?;
-    // Show it in Finder; failing to is harmless.
-    let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+    crate::fsutil::write_private_atomic(&path, &bytes)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", path.display()))
+            .creation_flags(crate::runner::CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+    }
     Ok(Exported { path: path.display().to_string(), summary: summary(&material) })
 }
 

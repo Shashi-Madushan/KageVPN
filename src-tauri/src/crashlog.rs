@@ -1,8 +1,4 @@
-//! A record of every time the VPN stopped without being asked to (`crashes.log` in the data
-//! folder): when, why, sing-box's exit status, and the last errors it printed. Entries are rare,
-//! and the file is cut down to its newest half when it grows past `MAX_BYTES`.
-
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::path::Path;
 
@@ -12,10 +8,11 @@ const READ_BYTES: usize = 100_000;
 
 /// The exit-status line the supervisor writes when sing-box dies, from its stderr log.
 pub fn exit_status(stderr: &str) -> Option<String> {
-    stderr
-        .lines()
-        .rev()
-        .find_map(|line| line.split_once("sing-box exited with status ").map(|(_, rest)| rest.trim().to_string()))
+    stderr.lines().rev().find_map(|line| {
+        line.split_once("sing-box exited with status ")
+            .or_else(|| line.split_once("sing-box exited with exit code: "))
+            .map(|(_, rest)| rest.trim().to_string())
+    })
 }
 
 /// What to show people: the exit status and the last error, in one sentence.
@@ -37,8 +34,6 @@ pub fn format_entry(kind: &str, reason: &str, details: &str, time: &str) -> Stri
     format!("==== {time} · {kind}\n{reason}\n{}\n\n", details.trim_end())
 }
 
-/// The first character boundary at or after `index`. Cutting text at a raw byte offset panics
-/// inside a multi-byte character (server names and domains are often not ASCII).
 fn boundary_at_or_after(text: &str, mut index: usize) -> usize {
     while !text.is_char_boundary(index) {
         index += 1;
@@ -53,10 +48,10 @@ pub fn record(dir: &Path, kind: &str, reason: &str, details: &str) {
         if let Ok(text) = fs::read_to_string(&path) {
             let keep = boundary_at_or_after(&text, text.len() / 2);
             let cut = text[keep..].find("==== ").map_or(text.len(), |i| keep + i);
-            let _ = fs::write(&path, &text[cut..]);
+            let _ = crate::fsutil::write_private_atomic(&path, &text.as_bytes()[cut..]);
         }
     }
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+    if let Ok(mut file) = crate::fsutil::open_private_append(&path) {
         let _ = file.write_all(entry.as_bytes());
     }
 }

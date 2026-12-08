@@ -1,7 +1,3 @@
-//! WireGuard. Unlike the other protocols it is a sing-box *endpoint* (since 1.11), not an
-//! outbound; the config builder puts it in `endpoints` and the selector refers to it by tag.
-//! Servers come from `wireguard://` links, wg-quick `.conf` files and subscriptions.
-
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -57,8 +53,6 @@ impl Default for WireGuardSettings {
     }
 }
 
-/// A number written as a number or as text; blank or null is 0 and unreadable text is
-/// `u32::MAX`, which `validate` rejects with a message.
 fn number<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<u32, D::Error> {
     Ok(match Value::deserialize(deserializer)? {
         Value::Number(n) => n.as_u64().map_or(u32::MAX, |n| u32::try_from(n).unwrap_or(u32::MAX)),
@@ -72,8 +66,6 @@ fn zero_as_null<S: serde::Serializer>(value: &u32, serializer: S) -> std::result
     if *value == 0 { serializer.serialize_none() } else { serializer.serialize_u32(*value) }
 }
 
-/// Reserved bytes as a list of numbers, text such as "1,2,3", or base64 of three bytes; anything
-/// else fails to read, with the reason.
 fn reserved<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<[u8; 3]>, D::Error> {
     let value = Value::deserialize(deserializer)?;
     reserved_of(&value).map_err(serde::de::Error::custom)
@@ -142,8 +134,6 @@ impl ProtocolDef for WireGuard {
 
     fn outbound(&self, profile: &Profile) -> Value {
         let settings: WireGuardSettings = profile.settings_as().unwrap_or_default();
-        // What goes through the tunnel is decided by Kage's routing, which picks this server;
-        // WireGuard's own filter would only drop traffic.
         let mut peer = json!({
             "address": profile.server,
             "port": profile.port,
@@ -161,7 +151,6 @@ impl ProtocolDef for WireGuard {
         }
         json!({
             "type": "wireguard",
-            // In-process, so Proxy Only mode needs no privileges for it.
             "system": false,
             "mtu": settings.mtu,
             "address": settings.addresses,
@@ -171,7 +160,6 @@ impl ProtocolDef for WireGuard {
     }
 
     fn identity(&self, profile: &Profile) -> String {
-        // Not the local address: some providers hand out a new one on every refresh.
         let settings: WireGuardSettings = profile.settings_as().unwrap_or_default();
         format!("{}|{}|{}", profile.server, profile.port, settings.peer_public_key)
     }
@@ -191,7 +179,6 @@ impl ProtocolDef for WireGuard {
     }
 
     fn sample(&self) -> &'static str {
-        // Keys of repeated bytes: the right shape, plainly not secrets.
         "wireguard://%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fs%3D@wg.example.com:51820?publickey=%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv7%2B%2Fv4%3D&address=10.7.0.2%2F32%2Cfd07%3A%3A2%2F128&mtu=1420#Sample%20WireGuard"
     }
 
@@ -274,8 +261,6 @@ fn check(settings: &WireGuardSettings) -> Result<()> {
     Ok(())
 }
 
-/// Keys hold `/`, `+` and `=`. Links that leave them unescaped before the `@` would read the
-/// `/` as the start of a path, so the part before the host is escaped first.
 fn escape_userinfo(link: &str) -> String {
     let Some((scheme, rest)) = link.split_once("://") else { return link.to_string() };
     let Some((user, host)) = rest.split_once('@') else { return link.to_string() };
@@ -332,8 +317,6 @@ fn to_link(profile: &Profile) -> String {
     common::build_link("wireguard", &common::encode_userinfo(&settings.private_key), profile, &query.finish())
 }
 
-// ── wg-quick files ──────────────────────────────────────────────────────────
-
 /// Whether this text is a wg-quick file: its first section is `[Interface]` and it has a peer.
 pub fn is_wg_quick(text: &str) -> bool {
     let first = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with(';'));
@@ -359,14 +342,11 @@ impl ConfSection {
 const INTERFACE_KEYS: &[&str] = &["privatekey", "address", "dns", "mtu"];
 const PEER_KEYS: &[&str] = &["publickey", "presharedkey", "endpoint", "allowedips", "persistentkeepalive"];
 
-/// Reads a wg-quick file into one server, and a note naming the lines it does not use.
-/// `name_hint` is the dropped file's name without `.conf`.
 pub fn parse_wg_quick(text: &str, name_hint: Option<&str>) -> Result<(Profile, Option<String>)> {
     let mut interface = ConfSection::default();
     let mut peers: Vec<ConfSection> = Vec::new();
     let mut in_peer = None::<bool>;
     let mut name_comment = None;
-    // Original spellings of the keys, in file order, for the note.
     let mut unused: Vec<String> = Vec::new();
     for line in text.lines().map(str::trim) {
         if let Some(comment) = line.strip_prefix('#').or_else(|| line.strip_prefix(';')) {

@@ -28,11 +28,10 @@
 	let capOpen = $state<string | null>(null);
 
 	onMount(() => caps.use());
-	/** Bytes through the VPN this billing period, by app name in lower case. Null while recording is off. */
 	let usage = $state<Map<string, number> | null>(null);
 
 	/** "Slack Helper (Renderer)" belongs to "Slack"; the Connections page groups the same way. */
-	const appName = (process: string) => process.replace(/\s+Helper.*$/, '').trim().toLowerCase();
+	const appName = (process: string) => process.replace(/\.exe$/i, '').replace(/\s+Helper.*$/, '').trim().toLowerCase();
 
 	onMount(async () => {
 		apps = await installedApps();
@@ -60,7 +59,6 @@
 	const rows = $derived.by(() => {
 		const q = query.trim().toLowerCase();
 		const hits = q ? apps.filter((a) => a.name.toLowerCase().includes(q)) : apps;
-		// Capped apps first (closest to their limit on top), then apps with a choice, then the rest.
 		const rank = (a: InstalledApp) => (caps.byPath(a.path) ? 0 : appChoice(draft.rules, 'app', a.path) ? 1 : 2);
 		const percent = (a: InstalledApp) => caps.byPath(a.path)?.percent ?? 0;
 		return [...hits].sort((a, b) => rank(a) - rank(b) || percent(b) - percent(a) || a.name.localeCompare(b.name));
@@ -68,7 +66,6 @@
 
 	function choose(kind: AppKind, value: string, action: RouteAction | null) {
 		draft.rules = setAppChoice($state.snapshot(draft.rules) as typeof draft.rules, kind, value, action, () => crypto.randomUUID());
-		// A per-app choice only means something in Rules mode; the rest keeps the way it was routed.
 		if (action !== null && draft.mode !== 'rule') {
 			const next = applyPreset($state.snapshot(draft) as RoutingSettings, draft.mode === 'direct' ? 'only' : 'except');
 			draft.mode = next.mode;
@@ -76,7 +73,7 @@
 		}
 	}
 
-	const labelOf = (kind: AppKind, value: string) => (kind === 'app' ? (apps.find((a) => a.path === value)?.name ?? value.replace(/\/+$/, '').split('/').pop()?.replace(/\.app$/i, '') ?? value) : value);
+	const labelOf = (kind: AppKind, value: string) => (kind === 'app' ? (apps.find((a) => a.path === value)?.name ?? value.replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.replace(/\.app$/i, '') ?? value) : value);
 </script>
 
 <div class="panel" role="tabpanel">
@@ -113,7 +110,6 @@
 				{@const choice = appChoice(draft.rules, 'app', a.path)}
 				{@const used = usage?.get(a.name.toLowerCase())}
 				{@const cap = caps.byPath(a.path)}
-				<!-- A click anywhere on the row (not on one of its buttons) opens the cap editor; keyboard users have the Set cap button. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 				<div class="row clickable" class:open={capOpen === a.path} onclick={(e) => !(e.target as HTMLElement).closest('button, input, a') && (capOpen = capOpen === a.path ? null : a.path)}>
 					<AppIcon path={a.path} name={a.name} />

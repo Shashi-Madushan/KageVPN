@@ -1,10 +1,3 @@
-//! Server profiles and the protocols that can run them.
-//!
-//! Every protocol lives in its own module and implements [`ProtocolDef`]: how to read and write
-//! its links, check a profile, build the sing-box outbound, say which fields identify a server
-//! and which are secret. To add one: create the module and list it in [`REGISTRY`]. Nothing
-//! else in the backend needs to know about it.
-
 mod common;
 #[cfg(test)]
 #[path = "../tests/profile_conformance.rs"]
@@ -73,16 +66,12 @@ impl<'de> Deserialize<'de> for ProtocolId {
     }
 }
 
-/// Where a server goes in the sing-box config: `outbounds`, or `endpoints` (WireGuard, since
-/// sing-box 1.11). Either way the selector and routing refer to it by its tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServerKind {
     Outbound,
     Endpoint,
 }
 
-/// A WireGuard-shaped key for tests: 32 copies of one byte, made when the test runs, so no
-/// key-like value sits in the source for secret scanners to report.
 #[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) struct TestKey(pub u8);
@@ -122,21 +111,15 @@ impl Secret {
     }
 }
 
-/// Everything the rest of the app needs to know about one protocol. Every method is required,
-/// so adding a protocol and forgetting one (say, which values are secret) does not compile.
 pub trait ProtocolDef: Sync {
     /// Stable id, written into saved profiles.
     fn id(&self) -> &'static str;
     fn label(&self) -> &'static str;
     /// URL schemes its links use, lowercase.
     fn schemes(&self) -> &'static [&'static str];
-    /// Whether it reaches the server over UDP (QUIC and the like), so a TCP connect says
-    /// nothing about whether the server is up.
     fn over_udp(&self) -> bool;
     /// Which list of the sing-box config its servers go in.
     fn kind(&self) -> ServerKind;
-    /// The sing-box build feature it needs beyond the engine's required ones (`with_quic`,
-    /// `with_wireguard`), so a server the engine cannot run is left out with a clear reason.
     fn feature(&self) -> Option<&'static str>;
     fn parse(&self, link: &str) -> Result<Profile>;
     fn to_link(&self, profile: &Profile) -> String;
@@ -150,19 +133,13 @@ pub trait ProtocolDef: Sync {
     fn secrets(&self, profile: &Profile) -> Vec<Secret>;
     /// A short description for lists, such as "Reality · grpc".
     fn summary(&self, profile: &Profile) -> String;
-    /// An example link, made of documentation-range values. The conformance tests run every
-    /// protocol through it, so a protocol that cannot round-trip its own sample fails them.
     #[cfg_attr(not(test), allow(dead_code))] // read by the tests only
     fn sample(&self) -> &'static str;
     /// The fields the editor shows for this protocol, in order.
     fn form(&self) -> Vec<Field>;
     /// A new server of this protocol, with sensible defaults.
     fn blank(&self) -> Profile;
-    /// Tidies a profile before it is saved: clears settings that no longer apply and fills
-    /// required defaults. Runs before `validate`.
     fn normalize(&self, _profile: &mut Profile) {}
-    /// Something the user should know about a server this link imported, such as a default
-    /// filled in for a value the link left out. Shown with the import result.
     fn import_note(&self, _link: &str) -> Option<String> {
         None
     }
@@ -186,8 +163,6 @@ pub struct ProfileView {
     pub summary: String,
 }
 
-/// The build feature this server needs that an engine with these `tags` lacks. `None` when it
-/// has everything, or when the tags are unknown (then `sing-box check` decides).
 pub fn missing_feature(profile: &Profile, tags: Option<&[String]>) -> Option<&'static str> {
     let feature = def(profile.protocol).feature()?;
     let tags = tags?;
@@ -218,9 +193,6 @@ pub fn blank(id: &str) -> Result<Profile> {
     Ok(def(protocol).blank())
 }
 
-/// One server. The fields every protocol has live here; everything specific to the protocol
-/// (credentials, TLS, transport, ...) is in `settings`, which the protocol's own module reads
-/// and writes as a typed struct.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Profile {
@@ -284,8 +256,6 @@ impl Profile {
         node.insert(last.to_string(), value);
     }
 
-    /// True when both profiles would connect to the same place the same way, ignoring name,
-    /// group and favorite. Used to avoid importing the same link twice.
     pub fn same_endpoint(&self, other: &Profile) -> bool {
         self.protocol == other.protocol
             && self.server.eq_ignore_ascii_case(&other.server)
@@ -321,8 +291,6 @@ impl Profile {
         def(self.protocol).kind()
     }
 
-    /// The sing-box entry for this server (an outbound, or an endpoint for `ServerKind::Endpoint`),
-    /// tagged for the selector.
     pub fn outbound(&self, tag: &str) -> Value {
         let mut outbound = def(self.protocol).outbound(self);
         outbound["tag"] = Value::String(tag.to_string());

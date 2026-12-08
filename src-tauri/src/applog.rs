@@ -1,11 +1,4 @@
-//! The app's own diagnostic log (`app.log` in the data folder; sing-box keeps its own).
-//!
-//! It records the moments that explain a restart or a dropped tunnel: start and exit, panics,
-//! connect/disconnect decisions, network changes, and a resource sample every 30 seconds. Lines
-//! are rare by design (never one per connection), the file is capped, and a failure to write
-//! is ignored so logging can never take the app down.
-
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -22,12 +15,10 @@ struct Sink {
 
 static SINK: Mutex<Option<Sink>> = Mutex::new(None);
 
-/// Opens the log, notes whether the previous run ended without a clean exit, and installs the
-/// panic hook. Call once, first thing at startup.
 pub fn init(dir: &Path) {
     let path = dir.join(FILE);
     let written = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    if let Ok(file) = OpenOptions::new().create(true).append(true).open(&path) {
+    if let Ok(file) = crate::fsutil::open_private_append(&path) {
         *lock() = Some(Sink { path, file, written });
     }
 
@@ -35,7 +26,7 @@ pub fn init(dir: &Path) {
     if let Ok(previous) = fs::read_to_string(&marker) {
         warn(format!("previous run (pid {}) did not exit cleanly: crash, panic, or killed", previous.trim()));
     }
-    let _ = fs::write(&marker, std::process::id().to_string());
+    let _ = crate::fsutil::write_private_atomic(&marker, std::process::id().to_string().as_bytes());
 
     info(format!(
         "start v{} pid {} args {:?}",
@@ -84,14 +75,12 @@ fn write(level: &str, message: &str) {
 fn rotate(sink: &mut Sink) {
     let old = sink.path.with_extension("log.1");
     let _ = fs::rename(&sink.path, &old);
-    if let Ok(file) = OpenOptions::new().create(true).append(true).open(&sink.path) {
+    if let Ok(file) = crate::fsutil::open_private_append(&sink.path) {
         sink.file = file;
         sink.written = 0;
     }
 }
 
-/// With `panic = "abort"` a panic anywhere ends the whole app, so the message and location are
-/// written before the process goes.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

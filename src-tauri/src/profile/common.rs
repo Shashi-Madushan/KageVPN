@@ -1,6 +1,3 @@
-//! Pieces every protocol shares: query parameters, names, and the TLS and transport settings.
-//! A protocol module only adds what is specific to it.
-
 use std::collections::HashMap;
 
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
@@ -61,8 +58,6 @@ pub struct Obfs {
     pub password: String,
 }
 
-/// For an optional text setting kept as a plain `String`: the editor sends `null` when an
-/// optional field is left empty, which reads as "".
 pub fn null_as_empty<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<String, D::Error> {
     Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
@@ -234,8 +229,6 @@ pub fn tls_base(server: &str, tls: &Tls) -> Value {
     block
 }
 
-/// `tls_base` plus the browser fingerprint, Reality and certificate pinning that TCP-based
-/// protocols can use.
 pub fn tls_json(server: &str, tls: &Tls) -> Value {
     let mut block = tls_base(server, tls);
     if let Some(fingerprint) = &tls.fingerprint {
@@ -298,8 +291,6 @@ pub fn base_outbound(kind: &str, profile: &Profile, tls: &Tls, transport: &Trans
     outbound
 }
 
-/// The values a TLS profile exposes besides its credential: the front domain, certificate and
-/// Reality keys, and the transport host. `credentials` are the protocol's own secrets.
 pub fn secrets(credentials: &[(&str, &'static str)], tls: &Tls, transport: Option<&Transport>) -> Vec<Secret> {
     let mut secrets: Vec<Secret> = credentials.iter().map(|(value, label)| Secret::new(*value, label)).collect();
     let optional = [

@@ -1,5 +1,3 @@
-// How a data cap is read, typed and described. Pure, so it can be tested without the UI.
-
 import type { CapPeriod, CapState, CapStatus } from './api';
 
 export type LimitUnit = 'MB' | 'GB';
@@ -24,7 +22,6 @@ export function limitError(value: string, unit: LimitUnit): string | null {
 	return toBytes(value, unit) === null ? 'Use a number between 1 MB and 10 TB.' : null;
 }
 
-/** The value and unit to show for a stored limit: whole gigabytes where that is exact, else megabytes or decimals. */
 export function splitBytes(bytes: number): { value: string; unit: LimitUnit } {
 	if (bytes >= GB) {
 		const gb = bytes / GB;

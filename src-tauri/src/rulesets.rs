@@ -1,10 +1,3 @@
-//! Country and category lists (`geoip-cn`, `geosite-category-ads-all`, ...) as local files.
-//!
-//! sing-box can download these itself, but it refuses to start when the first download fails, and
-//! the networks where people need a VPN most are often the ones that block GitHub. So the app
-//! fetches them, trying a mirror too, into its own folder and hands sing-box local files. A list
-//! that cannot be fetched is left out of the configuration; it never stops a connection.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -19,8 +12,6 @@ use crate::settings::{RouteMode, RoutingSettings, RuleProvider, RuleSetKind};
 
 /// A list older than this is refreshed in the background.
 pub const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
-/// A list that could not be downloaded is not tried again for this long when connecting. Without
-/// it every reconnect attempt would wait on the same blocked download and repeat the notification.
 const RETRY_AFTER: Duration = Duration::from_secs(90);
 const MAX_BYTES: usize = 20 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -53,8 +44,6 @@ pub fn wanted(routing: &RoutingSettings) -> Vec<Wanted> {
     enabled_lists(routing)
 }
 
-/// Every enabled list, whatever the routing mode, so the manager can show and fetch them before
-/// the user switches to Rules mode.
 pub fn enabled_lists(routing: &RoutingSettings) -> Vec<Wanted> {
     let mut found: Vec<Wanted> = Vec::new();
     for set in routing.rule_sets.iter().filter(|s| s.enabled) {
@@ -72,9 +61,6 @@ fn builtin_provider(id: &str, name: &str, geoip: String, geosite: String, note: 
     RuleProvider { id: id.into(), name: name.into(), geoip, geosite, note: note.into() }
 }
 
-/// The sources that come with the app. All of them publish sing-box `.srs` files; the V2Ray
-/// `.dat` files some projects (Loyalsoldier's `v2ray-rules-dat`) are known for cannot be read by
-/// sing-box, so only their sing-box-format repositories are listed.
 pub fn builtin_providers() -> Vec<RuleProvider> {
     let raw = "https://raw.githubusercontent.com";
     vec![
@@ -116,8 +102,6 @@ pub fn builtin_providers() -> Vec<RuleProvider> {
     ]
 }
 
-/// The provider the routing settings select, a built-in or a custom one. An unknown id (a custom
-/// provider that was removed) falls back to the default.
 pub fn provider_of(routing: &RoutingSettings) -> RuleProvider {
     let builtin = builtin_providers();
     builtin
@@ -128,8 +112,6 @@ pub fn provider_of(routing: &RoutingSettings) -> RuleProvider {
         .unwrap_or_else(|| builtin.into_iter().next().unwrap())
 }
 
-/// Refuses custom providers that cannot work, so a typo shows up when saving, not as a list that
-/// silently never downloads.
 pub fn validate_providers(providers: &[RuleProvider]) -> Result<()> {
     if providers.len() > 20 {
         return Err(AppError::Invalid("there are too many list sources; remove some".into()));
@@ -161,8 +143,6 @@ pub fn validate_providers(providers: &[RuleProvider]) -> Result<()> {
     Ok(())
 }
 
-/// The same file through jsDelivr, for a GitHub raw address: `raw.githubusercontent.com/o/r/branch/path`
-/// becomes `cdn.jsdelivr.net/gh/o/r@branch/path`. Other addresses have no mirror.
 pub fn jsdelivr_mirror(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://raw.githubusercontent.com/")?;
     let mut parts = rest.splitn(4, '/');
@@ -173,8 +153,6 @@ pub fn jsdelivr_mirror(url: &str) -> Option<String> {
     Some(format!("https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}"))
 }
 
-/// Where to fetch a list, best first: the provider's own address, then a CDN copy when there is one.
-/// Empty when the provider has no lists of that kind.
 pub fn sources(item: &Wanted, provider: &RuleProvider) -> Vec<String> {
     let template = match item.kind {
         RuleSetKind::Geoip => &provider.geoip,
@@ -193,13 +171,9 @@ pub fn sources(item: &Wanted, provider: &RuleProvider) -> Vec<String> {
 #[derive(Clone)]
 pub struct Fetch {
     pub provider: RuleProvider,
-    /// The tunnel's local proxy while connected. Tried first, so a network that blocks GitHub
-    /// does not matter once the VPN is up; direct access is the fallback.
     pub proxy: Option<String>,
 }
 
-/// Splits `wanted` into lists with no file yet (needed before connecting) and lists with an old
-/// file (worth refreshing, but usable as they are).
 pub fn plan(dir: &Path, wanted: &[Wanted], max_age: Duration) -> (Vec<Wanted>, Vec<Wanted>) {
     let (mut missing, mut stale) = (Vec::new(), Vec::new());
     for item in wanted {
@@ -216,26 +190,27 @@ pub fn plan(dir: &Path, wanted: &[Wanted], max_age: Duration) -> (Vec<Wanted>, V
     (missing, stale)
 }
 
-/// Whether bytes look like a compiled sing-box rule-set. A captive portal or an error page saved
-/// under the same name would otherwise stop sing-box from starting.
 pub fn is_rule_set(bytes: &[u8]) -> bool {
     bytes.len() > 4 && bytes.starts_with(b"SRS")
 }
 
 async fn fetch_one(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
-    let bytes = client.get(url).send().await?.error_for_status()?.bytes().await?;
-    if bytes.len() > MAX_BYTES || !is_rule_set(&bytes) {
-        return Err(AppError::Invalid(format!("{url} did not return a rule-set file")));
+    let response = client.get(url).send().await?.error_for_status()?;
+    let not_a_list = || AppError::Invalid(format!("{url} did not return a rule-set file"));
+    let bytes = crate::downloads::read_limited(response, MAX_BYTES).await.map_err(|_| not_a_list())?;
+    if !is_rule_set(&bytes) {
+        return Err(not_a_list());
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
-/// Downloads one list from the first source that answers and replaces the file atomically, so a
-/// failed or partial download never damages the copy already there. With a `proxy` every source is
-/// tried through it first, then directly.
 pub async fn download(dir: &Path, item: &Wanted, sources: &[String], proxy: Option<&str>) -> Result<()> {
     let builder = || {
-        reqwest::Client::builder().user_agent(crate::app_config::user_agent()).connect_timeout(CONNECT_TIMEOUT).timeout(SOURCE_TIMEOUT)
+        reqwest::Client::builder()
+            .user_agent(crate::app_config::user_agent())
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(SOURCE_TIMEOUT)
+            .redirect(crate::downloads::https_only_redirects())
     };
     let mut clients = Vec::new();
     if let Some(proxy) = proxy {
@@ -368,8 +343,6 @@ pub fn status(dir: &Path, routing: &RoutingSettings) -> Vec<ListStatus> {
         .collect()
 }
 
-/// Deletes the downloaded file of one list, or of every list. Only `.srs` files this module
-/// writes (and the provider marker) are touched.
 pub fn remove(dir: &Path, tag: Option<&str>) -> Result<()> {
     match tag {
         Some(tag) => {

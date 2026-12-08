@@ -13,18 +13,12 @@ function read(): ThemeMode {
 	}
 }
 
-/**
- * Appearance setting shared by the main window and the tray popover (they share one origin, so one
- * stored value). The page colours follow `data-theme` on <html>; the native window is told too, so the
- * frosted sidebar material matches instead of following the OS.
- */
 class ThemeStore {
 	mode = $state<ThemeMode>('system');
 
 	init() {
 		this.mode = read();
 		this.apply();
-		// Fires in the *other* window when one of them changes the setting.
 		window.addEventListener('storage', (event) => {
 			if (event.key !== KEY) return;
 			this.mode = read();
@@ -37,7 +31,6 @@ class ThemeStore {
 		try {
 			localStorage.setItem(KEY, mode);
 		} catch {
-			// storage blocked: the choice still applies until the app restarts
 		}
 		this.apply();
 	}
@@ -51,7 +44,6 @@ class ThemeStore {
 				.setTheme(this.mode === 'system' ? null : this.mode)
 				.catch(() => {});
 		} catch {
-			// not running inside Tauri (for example a plain browser preview)
 		}
 	}
 }

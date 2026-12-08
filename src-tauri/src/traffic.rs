@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -13,6 +13,8 @@ use crate::{applog, session, tray, usage};
 const HISTORY_LEN: usize = 60;
 const CONNECT_ATTEMPTS: u32 = 10;
 const RETRY_DELAY: Duration = Duration::from_millis(300);
+/// Downstream throughput (bytes/sec) high enough to prove packets are actively returning through the tunnel.
+pub const ACTIVE_DOWN_THRESHOLD: u64 = 512;
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Sample {
@@ -33,16 +35,24 @@ pub struct Traffic {
 pub struct TrafficState {
     current: Traffic,
     history: VecDeque<Sample>,
+    last_active_at: Option<Instant>,
 }
 
 impl TrafficState {
     fn record(&mut self, sample: Sample) -> Traffic {
+        self.record_at(sample, Instant::now())
+    }
+
+    pub(crate) fn record_at(&mut self, sample: Sample, now: Instant) -> Traffic {
         self.current = Traffic {
             up: sample.up,
             down: sample.down,
-            total_up: self.current.total_up + sample.up,
-            total_down: self.current.total_down + sample.down,
+            total_up: self.current.total_up.saturating_add(sample.up),
+            total_down: self.current.total_down.saturating_add(sample.down),
         };
+        if sample.down >= ACTIVE_DOWN_THRESHOLD {
+            self.last_active_at = Some(now);
+        }
         self.history.push_back(sample);
         if self.history.len() > HISTORY_LEN {
             self.history.pop_front();
@@ -50,9 +60,18 @@ impl TrafficState {
         self.current
     }
 
+    pub fn active_within(&self, window: Duration, now: Instant) -> bool {
+        self.last_active_at.is_some_and(|at| now.saturating_duration_since(at) <= window)
+    }
+
     pub fn snapshot(&self) -> (Traffic, Vec<Sample>) {
         (self.current, self.history.iter().copied().collect())
     }
+}
+
+/// True when the tunnel has received real downstream traffic within `window`.
+pub fn has_recent_traffic(app: &AppHandle, window: Duration) -> bool {
+    app.state::<AppState>().traffic.lock().unwrap().active_within(window, Instant::now())
 }
 
 pub fn spawn(app: AppHandle, pid: u32, secret: String) {

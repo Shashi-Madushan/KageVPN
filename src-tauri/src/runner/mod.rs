@@ -18,8 +18,6 @@ const USER_CANCELED: &str = "-128";
 const RUN_START_WAIT: Duration = Duration::from_secs(15);
 const HELPER_QUIT_WAIT: Duration = Duration::from_secs(4);
 
-/// Set once the app has tried to refresh an out-of-date root service script in this launch, so a
-/// declined password prompt is not repeated on every connect.
 static SCRIPT_UPDATE_TRIED: AtomicBool = AtomicBool::new(false);
 
 /// Set once the app has reinstalled a root service that did not answer, for the same reason.
@@ -34,14 +32,6 @@ pub fn forget_repair_attempts() {
 /// The root helper for this app launch and the sing-box binary it was started for.
 static ROOT_HELPER: Mutex<Option<(u32, PathBuf)>> = Mutex::new(None);
 
-/// Starts sing-box and returns the pid whose lifetime is the connection's.
-///
-/// Proxy mode runs a plain per-connection supervisor. TUN mode needs root, so a helper is started
-/// through one administrator prompt per app launch and reused for every later connect; stopping
-/// is done with a stop file, so neither disconnecting nor reconnecting prompts again.
-///
-/// `cancel` is the user's "stop connecting": the administrator prompt and the wait for the helper
-/// both end as soon as it is set, with `Cancelled`.
 pub async fn start(paths: &AppPaths, binary: &Path, mode: Mode, kill_switch_ips: Option<String>, cancel: &AtomicBool) -> Result<u32> {
     match mode {
         Mode::Tun => start_with_root_helper(paths, binary, kill_switch_ips, cancel).await,
@@ -55,8 +45,6 @@ async fn start_with_root_helper(paths: &AppPaths, binary: &Path, kill_switch_ips
         if !daemon::binary_current(binary) {
             daemon::install(paths, binary, Some(cancel)).await?;
         } else if !daemon::script_current() && !SCRIPT_UPDATE_TRIED.swap(true, Ordering::SeqCst) {
-            // The service that is running still works, so a declined or failed update must not stop
-            // the connection; it is tried again next launch.
             applog::info("root service script is out of date: asking to update it");
             if let Err(error) = daemon::install(paths, binary, Some(cancel)).await {
                 if error.is_cancelled() {
@@ -77,9 +65,6 @@ async fn start_with_root_helper(paths: &AppPaths, binary: &Path, kill_switch_ips
     if let Some(pid) = request_start(paths, &command, RUN_START_WAIT, cancel).await? {
         return Ok(pid);
     }
-    // The service's files are there but nothing answered, which is what a service that was
-    // unloaded (an OS update can do it) looks like. Installing it again starts it. This is tried
-    // once per launch, so a service that cannot be revived costs one extra password prompt.
     if service && !SERVICE_REPAIR_TRIED.swap(true, Ordering::SeqCst) {
         applog::warn("the root service did not answer: installing it again");
         daemon::install(paths, binary, Some(cancel)).await?;
@@ -87,19 +72,13 @@ async fn start_with_root_helper(paths: &AppPaths, binary: &Path, kill_switch_ips
             return Ok(pid);
         }
     }
-    // Give up cleanly: a helper that wakes up later must not find this request and start sing-box
-    // as root while the app thinks it is disconnected.
     let _ = std::fs::remove_file(paths.helper_start_file());
     Err(AppError::Launch("the privileged helper did not start sing-box".into()))
 }
 
-/// Asks the root helper for a run and waits up to `wait` for the pid it reports, or `None` when it
-/// stays silent. Cancelling takes the request back, so a helper that wakes up later does not start
-/// sing-box for a connection nobody wants any more.
 async fn request_start(paths: &AppPaths, command: &str, wait: Duration, cancel: &AtomicBool) -> Result<Option<u32>> {
     let _ = std::fs::remove_file(paths.child_pid_file());
     let pending = paths.helper_start_file().with_extension("tmp");
-    // Line 2 names this app, so the root service stops sing-box if the app disappears.
     std::fs::write(&pending, format!("{command}\n{}\n", std::process::id()))?;
     std::fs::rename(&pending, paths.helper_start_file())?;
 
@@ -117,8 +96,6 @@ async fn request_start(paths: &AppPaths, command: &str, wait: Duration, cancel: 
     Ok(None)
 }
 
-/// Makes sure a root helper for `binary` is running, asking for the administrator password only
-/// when there is none yet (first connect after launch, or the engine changed).
 async fn ensure_helper(paths: &AppPaths, binary: &Path, cancel: &AtomicBool) -> Result<()> {
     let current = ROOT_HELPER.lock().unwrap().clone();
     if let Some((pid, running_binary)) = current {
@@ -138,16 +115,13 @@ async fn ensure_helper(paths: &AppPaths, binary: &Path, cancel: &AtomicBool) -> 
         let _ = std::fs::remove_file(paths.helper_quit_file());
     }
 
-    let script = paths.helper_script();
-    std::fs::write(&script, HELPER)?;
-    let args = vec![
-        script.display().to_string(),
-        binary.display().to_string(),
-        paths.config_file().display().to_string(),
-        paths.data_dir().display().to_string(),
-        std::process::id().to_string(),
-    ];
-    let pid = spawn_privileged(&args, cancel).await?;
+    let digest = digest_of(binary).await?;
+    let command = launch_command(paths, binary, &digest, std::process::id());
+    let pid = run_admin_script_until(&command, ADMIN_PROMPT, Some(cancel))
+        .await?
+        .trim()
+        .parse()
+        .map_err(|_| AppError::Launch("could not read the started process id".into()))?;
     *ROOT_HELPER.lock().unwrap() = Some((pid, binary.to_path_buf()));
     Ok(())
 }
@@ -162,7 +136,6 @@ fn start_plain(paths: &AppPaths, binary: &Path) -> Result<u32> {
         paths.config_file().display().to_string(),
         paths.stop_file().display().to_string(),
         std::process::id().to_string(),
-        // No kill switch in this mode; then where the system proxy settings are put back from.
         String::new(),
         paths.system_proxy_script().display().to_string(),
         paths.system_proxy_snapshot().display().to_string(),
@@ -175,9 +148,6 @@ pub fn request_stop(paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
-/// Ends the run but keeps the kill-switch block up, for a run that failed or is being replaced
-/// while the user still wants no traffic outside the tunnel. Only the root helper (TUN mode) holds
-/// a block; anywhere else this is a plain stop.
 pub fn request_down(paths: &AppPaths) -> Result<()> {
     std::fs::write(paths.down_file(), b"")?;
     Ok(())
@@ -219,27 +189,52 @@ fn spawn_plain(args: &[String]) -> Result<u32> {
 
 const ADMIN_PROMPT: &str = "Kage needs administrator access to create the VPN tunnel. Install the VPN service in Settings to avoid being asked each time you open the app.";
 
-async fn spawn_privileged(args: &[String], cancel: &AtomicBool) -> Result<u32> {
-    let command = format!(
-        "/bin/sh {} >/dev/null 2>&1 </dev/null & echo $!",
-        args.iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" ")
-    );
-    run_admin_script_until(&command, ADMIN_PROMPT, Some(cancel))
-        .await?
-        .trim()
-        .parse()
-        .map_err(|_| AppError::Launch("could not read the started process id".into()))
+/// SHA-256 of the engine file as lower-case hex, read off the async runtime.
+pub(crate) async fn digest_of(binary: &Path) -> Result<String> {
+    let binary = binary.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || crate::core::installer::sha256_file(&binary))
+        .await
+        .map_err(|e| AppError::Launch(e.to_string()))?
 }
 
-/// Runs a shell command as root through the macOS administrator prompt, showing `prompt` as the
-/// reason, and returns what it printed.
+pub(crate) fn verified_copy(source: &Path, staged: &str, digest: &str) -> String {
+    format!(
+        "cp {source} {staged}; touch -r {source} {staged}; \
+         [ \"$(/usr/bin/shasum -a 256 {staged} | cut -d' ' -f1)\" = '{digest}' ] || {{ rm -f {staged}; echo 'the engine file changed while it was being installed' >&2; exit 1; }}",
+        source = shell_quote(&source.display().to_string()),
+        staged = shell_quote(staged),
+    )
+}
+
+/// The command that starts the root helper for this app launch and prints its pid. It runs as root.
+fn launch_command(paths: &AppPaths, binary: &Path, digest: &str, parent: u32) -> String {
+    let run_dir = crate::paths::ROOT_RUN_DIR;
+    let (script, engine) = (format!("{run_dir}/launch.sh"), format!("{run_dir}/sing-box"));
+    let (script_new, engine_new) = (format!("{script}.new"), format!("{engine}.new"));
+    let q = |value: &str| shell_quote(value);
+    [
+        "set -e".to_string(),
+        format!("mkdir -p {dir}; chown root:wheel {dir}; chmod 755 {dir}", dir = q(run_dir)),
+        format!("printf %s {} > {}", q(HELPER), q(&script_new)),
+        verified_copy(binary, &engine_new, digest),
+        format!("chown root:wheel {} {}; chmod 755 {} {}", q(&script_new), q(&engine_new), q(&script_new), q(&engine_new)),
+        format!("mv -f {} {}; mv -f {} {}", q(&script_new), q(&script), q(&engine_new), q(&engine)),
+        format!(
+            "/bin/sh {} {} {} {} {} >/dev/null 2>&1 </dev/null & echo $!",
+            q(&script),
+            q(&engine),
+            q(&paths.config_file().display().to_string()),
+            q(&paths.data_dir().display().to_string()),
+            parent
+        ),
+    ]
+    .join("; ")
+}
+
 pub(crate) async fn run_admin_script(command: &str, prompt: &str) -> Result<String> {
     run_admin_script_until(command, prompt, None).await
 }
 
-/// Like `run_admin_script`, but gives up with `Cancelled` as soon as `cancel` is set. The prompt
-/// is dismissed by ending `osascript`, so a cancelled connect never leaves a password dialog
-/// behind that would start a root helper nobody is waiting for.
 pub(crate) async fn run_admin_script_until(command: &str, prompt: &str, cancel: Option<&AtomicBool>) -> Result<String> {
     let script = format!(
         "do shell script \"{}\" with prompt \"{}\" with administrator privileges",

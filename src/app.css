@@ -4,6 +4,9 @@
 	--surface: rgb(255 255 255 / 0.62);
 	--surface-strong: rgb(255 255 255 / 0.9);
 	--content-bg: rgb(255 255 255 / 0.5);
+	--sidebar-tint: radial-gradient(rgb(76 102 214 / 0.16) 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(180deg, rgb(84 110 226 / 0.17) 0%, rgb(112 96 216 / 0.11) 100%);
+	--sidebar-active-bg: rgb(88 108 224 / 0.16);
+	--sidebar-active-fg: #364fc7;
 	--hairline: rgb(0 0 0 / 0.09);
 	--accent: #0a84ff;
 	--dialog-bg: #ffffff;
@@ -12,7 +15,7 @@
 	--warn: #f29d0e;
 	--danger: #e5453b;
 	--down: #0a84ff;
-	--up: #bf5af2;
+	--up: #7d8798;
 	--radius: 14px;
 	--radius-sm: 9px;
 	--shadow: 0 1px 2px rgb(0 0 0 / 0.06);
@@ -44,6 +47,9 @@
 	--surface: rgb(255 255 255 / 0.07);
 	--surface-strong: rgb(60 60 64 / 0.92);
 	--content-bg: rgb(28 28 30 / 0.55);
+	--sidebar-tint: radial-gradient(rgb(142 168 255 / 0.14) 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(180deg, rgb(78 104 224 / 0.26) 0%, rgb(50 66 154 / 0.16) 100%);
+	--sidebar-active-bg: rgb(134 158 255 / 0.2);
+	--sidebar-active-fg: #a4bbff;
 	--hairline: rgb(255 255 255 / 0.1);
 	--dialog-bg: #2c2c2e;
 	--ok: #30d158;
@@ -51,12 +57,11 @@
 	--warn: #ff9f0a;
 	--danger: #ff453a;
 	--down: #64d2ff;
-	--up: #da8fff;
+	--up: #a3adbd;
 	--shadow: none;
 	color-scheme: dark;
 }
 
-/* Follow the system unless the user picked a theme. */
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']):not([data-theme='dark']) {
 		--fg: #f5f5f7;
@@ -64,6 +69,9 @@
 		--surface: rgb(255 255 255 / 0.07);
 		--surface-strong: rgb(60 60 64 / 0.92);
 		--content-bg: rgb(28 28 30 / 0.55);
+		--sidebar-tint: radial-gradient(rgb(142 168 255 / 0.14) 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(180deg, rgb(78 104 224 / 0.26) 0%, rgb(50 66 154 / 0.16) 100%);
+		--sidebar-active-bg: rgb(134 158 255 / 0.2);
+		--sidebar-active-fg: #a4bbff;
 		--hairline: rgb(255 255 255 / 0.1);
 		--dialog-bg: #2c2c2e;
 		--ok: #30d158;
@@ -71,9 +79,41 @@
 		--warn: #ff9f0a;
 		--danger: #ff453a;
 		--down: #64d2ff;
-		--up: #da8fff;
+		--up: #a3adbd;
 		--shadow: none;
 	}
+}
+
+:root[data-os='windows'] {
+	--win-bg: #f3f3f3;
+	--surface: #ffffff;
+	--surface-strong: #ffffff;
+	--content-bg: #fafafa;
+}
+
+:root[data-os='windows'][data-theme='dark'] {
+	--win-bg: #202020;
+	--surface: #2b2b2b;
+	--surface-strong: #323232;
+	--content-bg: #272727;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root[data-os='windows']:not([data-theme='light']):not([data-theme='dark']) {
+		--win-bg: #202020;
+		--surface: #2b2b2b;
+		--surface-strong: #323232;
+		--content-bg: #272727;
+	}
+}
+
+:root[data-os='windows'] body {
+	background: var(--win-bg);
+	font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-os='windows'] .mono {
+	font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
 }
 
 * {
@@ -131,9 +171,7 @@ button:disabled {
 
 .caption {
 	font-size: 11px;
-	font-weight: 600;
-	letter-spacing: 0.05em;
-	text-transform: uppercase;
+	font-weight: 500;
 	color: var(--fg-muted);
 }
 
@@ -148,7 +186,6 @@ button:disabled {
 	}
 }
 
-/* ---- Shared primitives ---- */
 .btn {
 	display: inline-flex;
 	align-items: center;
@@ -184,7 +221,6 @@ button:disabled {
 	user-select: text;
 }
 
-/* Compact window: tighter page padding */
 @media (max-width: 759px) {
 	:root {
 		--page-pad: 14px;
@@ -196,7 +232,6 @@ button:disabled {
 	}
 }
 
-/* Global toggle switch */
 input[type='checkbox'] {
 	width: 34px;
 	height: 20px;
@@ -227,7 +262,6 @@ input[type='checkbox']:checked::after {
 	transform: translateX(14px);
 }
 
-/* ---- Grouped lists (settings-style sections) ---- */
 .section {
 	display: grid;
 	gap: 6px;
@@ -315,7 +349,6 @@ input[type='checkbox']:checked::after {
 	background: var(--accent);
 }
 
-/* ---- Form fields ---- */
 .field {
 	display: grid;
 	gap: 5px;

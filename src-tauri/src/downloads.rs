@@ -1,8 +1,3 @@
-//! One place that runs every download the app does (cores today, the app's own updates
-//! next): a shared lock so only one runs at a time, one cancel flag, one pair of events for
-//! progress and completion, and one notification path. A thing that can be downloaded
-//! implements [`DownloadProvider`]; everything else here is generic over it.
-
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -19,10 +14,6 @@ pub const STALL_AFTER: Duration = Duration::from_secs(30);
 /// How often a waiting download looks at the cancel flag.
 const IDLE_POLL: Duration = Duration::from_millis(250);
 
-/// Feeds a response body to `on_chunk` as it arrives.
-///
-/// Ends with an error when `cancelled` says so or when no data arrives for `stall`. Without that a
-/// dropped connection would wait forever, and with it the one-download-at-a-time lock.
 pub async fn read_body(
     mut response: reqwest::Response,
     stall: Duration,
@@ -52,6 +43,33 @@ pub async fn read_body(
             }
         }
     }
+}
+
+pub fn https_only_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.url().scheme() != "https" {
+            attempt.error("the server redirected to an address that is not https")
+        } else if attempt.previous().len() >= 5 {
+            attempt.error("too many redirects")
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+pub async fn read_limited(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
+    let too_large = || AppError::Invalid("the response is larger than this app accepts".into());
+    if response.content_length().is_some_and(|promised| promised > max as u64) {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(reqwest::Error::without_url)? {
+        if body.len() + chunk.len() > max {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// What to do once a newer version is found.
@@ -107,8 +125,6 @@ pub struct Finished {
     pub error: Option<String>,
 }
 
-/// Something the app can fetch and install. Providers differ in where releases come from and
-/// how they are installed; the lock, events and notifications are shared.
 pub trait DownloadProvider: Send + Sync + 'static {
     type Release: Send + Sync;
 
@@ -200,8 +216,6 @@ impl Reporter {
     }
 }
 
-/// Starts a download on a background task and returns at once. Progress arrives as
-/// `download-progress` events and the outcome as `download-finished`.
 pub fn spawn_install<P: DownloadProvider>(app: AppHandle, provider: P, version: Option<String>) -> Result<()> {
     let guard = Guard::acquire(&app)?;
     tauri::async_runtime::spawn(async move {
@@ -210,8 +224,6 @@ pub fn spawn_install<P: DownloadProvider>(app: AppHandle, provider: P, version: 
     Ok(())
 }
 
-/// Runs one install while holding the lock, then reports the outcome to the UI and as a
-/// notification. For callers that already hold the lock (background update checks).
 pub async fn run_guarded<P: DownloadProvider>(app: &AppHandle, provider: &P, version: Option<&str>, guard: Guard) {
     let outcome = async {
         let release = provider.resolve(version).await?;

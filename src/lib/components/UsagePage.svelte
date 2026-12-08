@@ -150,7 +150,6 @@
 			return { title: name, note: null as string | null, flag: profileFlag(name, server) };
 		}
 		if (kind === 'app') {
-			// macOS reports apps as "Name (owner)"; the owner only matters for system processes.
 			const match = row.key.match(/^(.*?)\s*\(([^)]+)\)$/);
 			return { title: match ? match[1] : row.key, note: match?.[2] === 'root' ? 'system' : null, flag: null };
 		}

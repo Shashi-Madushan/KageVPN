@@ -1,4 +1,6 @@
 <script lang="ts">
+	import WindowControls from '$lib/components/WindowControls.svelte';
+	import { platform } from '$lib/platform.svelte';
 	import { onMount } from 'svelte';
 	import { app } from '$lib/app.svelte';
 	import { importMessage } from '$lib/format';
@@ -27,6 +29,8 @@
 	import Sidebar from '$lib/components/Sidebar.svelte';
 	import AppsPage from '$lib/components/AppsPage.svelte';
 	import { pageForKey, type Page } from '$lib/pages';
+	import WhatsNewPage from '$lib/components/WhatsNewPage.svelte';
+	import { whatsNew } from '$lib/whatsNew.svelte';
 	import UsagePage from '$lib/components/UsagePage.svelte';
 
 	const titles: Record<Page, string> = {
@@ -39,11 +43,12 @@
 		diagnostics: 'Diagnostics',
 		core: 'Engine',
 		logs: 'Logs',
-		settings: 'Settings'
+		settings: 'Settings',
+		whatsnew: "What's new"
 	};
 
 	const subtitles: Record<Page, string> = {
-		home: 'Connection status and live traffic',
+		home: '',
 		profiles: 'Choose, import and test your servers',
 		usage: '',
 		routing: 'Decide which traffic goes through the VPN',
@@ -52,13 +57,14 @@
 		diagnostics: 'Speed, leak and connectivity checks',
 		core: 'The sing-box engine that powers the tunnel',
 		logs: 'Technical output for troubleshooting',
-		settings: 'Startup, reliability, data limit and shortcuts'
+		settings: 'Startup, reliability, data limit and shortcuts',
+		whatsnew: 'Recent changes and new features'
 	};
 
 	let page = $state<Page>('home');
 
 	function onkeydown(e: KeyboardEvent) {
-		if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+		if (!(platform.isMac ? e.metaKey || e.ctrlKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
 		const next = pageForKey(e.key);
 		if (next) {
 			e.preventDefault();
@@ -78,7 +84,6 @@
 		if (app.pendingImport) page = 'profiles';
 	});
 
-	// First launch with nothing set up: show the tour once. Existing users are marked as seen.
 	$effect(() => {
 		if (!app.loaded || onboarding.seen) return;
 		if (app.profiles.length === 0) onboarding.show();
@@ -94,14 +99,18 @@
 		else if (error) app.notify(error);
 	}
 
-	const badges = $derived<Partial<Record<Page, string>>>(core.updateAvailable ? { core: '1' } : {});
+	const badges = $derived<Partial<Record<Page, string>>>((core.updateAvailable ? { core: '1' } : {}));
+
+	$effect(() => {
+		if (page === 'whatsnew') whatsNew.markSeen();
+	});
 </script>
 
 <svelte:window {onkeydown} />
 
-<div class="app">
-	<!-- The window has no native title bar, so this strip is what drags it and zooms it on double-click. -->
-	<div class="titlebar" data-tauri-drag-region></div>
+<div class="app" class:windows={platform.isWindows}>
+	<div class="titlebar" data-tauri-drag-region>{#if platform.isWindows}<span class="app-name">{app.info.name}</span>{/if}</div>
+	{#if platform.isWindows}<WindowControls />{/if}
 	<aside data-tauri-drag-region>
 		<Sidebar {page} {badges} onselect={(p) => (page = p)} />
 		<div class="aside-foot">
@@ -111,7 +120,7 @@
 	</aside>
 
 	<section class="content">
-		<header data-tauri-drag-region><div class="titles"><h1>{titles[page]}</h1>{#if subtitles[page]}<p>{subtitles[page]}</p>{/if}</div>
+		<header class:home-header={page === 'home'} data-tauri-drag-region><div class="titles"><h1>{titles[page]}</h1>{#if subtitles[page]}<p>{subtitles[page]}</p>{/if}</div>
 			<div class="actions">
 				{#if header.actions}{@render header.actions()}{/if}
 				<DownloadsMenu />
@@ -144,6 +153,8 @@
 				<CorePage />
 			{:else if page === 'logs'}
 				<LogView />
+			{:else if page === 'whatsnew'}
+				<WhatsNewPage onnavigate={(p) => (page = p)} />
 			{:else}
 				<SettingsView />
 			{/if}
@@ -180,7 +191,24 @@
 		height: 44px;
 		z-index: 1;
 	}
-	/* Let presses on the title text fall through to the drag strip beneath it. */
+	.app-name {
+		position: absolute;
+		left: 14px;
+		top: 0;
+		line-height: 32px;
+		font-size: 12px;
+		color: var(--fg-muted);
+		pointer-events: none;
+	}
+	.windows .titlebar {
+		height: 32px;
+	}
+	.windows aside {
+		padding-top: 40px;
+	}
+	.windows header {
+		padding-top: 36px;
+	}
 	.titles {
 		pointer-events: none;
 	}
@@ -189,6 +217,7 @@
 		flex-direction: column;
 		padding-top: 52px;
 		overflow: hidden;
+		background: var(--sidebar-tint);
 	}
 	.aside-foot {
 		margin-top: auto;
@@ -211,28 +240,33 @@
 		border-left: 1px solid var(--hairline);
 	}
 	@media (max-width: 759px) {
-		/* The icon rail is too narrow for a wordmark. */
 		.brand {
 			display: none;
 		}
 		.app {
-			/* Wide enough to hold the macOS window buttons, which end about 66px from the edge. */
 			grid-template-columns: var(--rail-w) minmax(0, 1fr);
 		}
 	}
 	header {
 		padding: 14px var(--page-pad) 6px;
 		width: 100%;
-		/* The padding sits inside this box, so add it to the limit: the title and buttons then line
-		   up with the cards below, which are --content-max wide inside main's own padding. */
 		max-width: calc(var(--content-max) + 2 * var(--page-pad));
 		margin-inline: auto;
 		flex: none;
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
 		flex-wrap: wrap;
+	}
+	header.home-header {
+		padding: 14px var(--page-pad) 8px;
+		flex-wrap: nowrap;
+	}
+	@media (max-width: 720px) {
+		header.home-header {
+			flex-wrap: wrap;
+		}
 	}
 	.actions {
 		display: flex;

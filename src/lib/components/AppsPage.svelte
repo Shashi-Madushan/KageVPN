@@ -7,9 +7,6 @@
 
 	let { onnavigate }: { onnavigate?: (page: Page) => void } = $props();
 
-	// Per-app choices are routing rules underneath, so they are edited in a copy of the routing
-	// settings and saved like the Routing page does. Caps and blocks made by a cap are not part of
-	// the copy's edits: they are kept as stored.
 	let draft = $state<RoutingSettings | null>(null);
 	let synced = '';
 

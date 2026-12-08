@@ -1,8 +1,3 @@
-//! Auto-connect by network. A network is identified by its gateway's hardware address, which needs
-//! no permission (the Wi-Fi name needs Location access). What to do on each network is a setting;
-//! `decide` is the whole policy and the rest only reads the network and acts on the answer.
-
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -17,6 +12,7 @@ use crate::{applog, notify};
 
 const MAX_NAME: usize = 40;
 /// How long the question about a new network waits before it counts as "Ignore".
+#[cfg(not(windows))]
 const ASK_SECONDS: u32 = 60;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,9 +37,7 @@ pub fn decide(settings: &NetworkSettings, id: &str, state: Conn, has_servers: bo
     }
 }
 
-/// The default gateway of the first physical interface, from `netstat -rn -f inet`. While the tunnel
-/// is up the plain default route points into it, but the interface-scoped one still names the
-/// real gateway.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn parse_gateway(netstat: &str) -> Option<(String, String)> {
     netstat.lines().find_map(|line| {
         let mut columns = line.split_whitespace();
@@ -55,6 +49,7 @@ pub fn parse_gateway(netstat: &str) -> Option<(String, String)> {
 }
 
 /// A hardware address from `arp -n <ip>` output, lower case with two digits per part.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn parse_mac(arp: &str) -> Option<String> {
     let token = arp.split_whitespace().skip_while(|t| *t != "at").nth(1)?;
     let parts: Vec<&str> = token.split(':').collect();
@@ -64,8 +59,9 @@ pub fn parse_mac(arp: &str) -> Option<String> {
 
 /// "Network de56": the last four characters of the hardware address.
 pub fn default_name(id: &str) -> String {
-    let compact: String = id.chars().filter(|c| *c != ':').collect();
-    format!("Network {}", &compact[compact.len().saturating_sub(4)..])
+    let compact: Vec<char> = id.chars().filter(|c| *c != ':').collect();
+    let tail: String = compact[compact.len().saturating_sub(4)..].iter().collect();
+    format!("Network {tail}")
 }
 
 /// Names are trimmed and 1 to 40 characters.
@@ -74,8 +70,9 @@ pub fn clean_name(name: &str) -> Option<String> {
     (!name.is_empty() && name.chars().count() <= MAX_NAME).then(|| name.to_string())
 }
 
+#[cfg(not(windows))]
 fn run(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).output().ok()?;
+    let output = std::process::Command::new(program).args(args).output().ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
@@ -86,11 +83,19 @@ pub struct CurrentNetwork {
     pub name: String,
 }
 
+#[cfg(windows)]
+pub fn current() -> Option<CurrentNetwork> {
+    let adapter = crate::winnet::primary()?;
+    let id = crate::winnet::gateway_mac(adapter.index, adapter.gateway?)?;
+    let name = clean_name(&adapter.name).unwrap_or_else(|| default_name(&id));
+    Some(CurrentNetwork { id, name })
+}
+
 /// The network the Mac is on, or `None` without a gateway or hardware address.
+#[cfg(not(windows))]
 pub fn current() -> Option<CurrentNetwork> {
     let (gateway, interface) = parse_gateway(&run("/usr/sbin/netstat", &["-rn", "-f", "inet"])?)?;
     let id = parse_mac(&run("/usr/sbin/arp", &["-n", &gateway])?)?;
-    // The Wi-Fi name, when macOS still hands it out; newer versions often answer with a placeholder.
     let wifi = run("/usr/sbin/networksetup", &["-getairportnetwork", &interface])
         .and_then(|text| text.split_once(": ").map(|(_, name)| name.trim().to_string()))
         .filter(|name| !name.is_empty() && !name.contains("redacted") && !name.contains("not associated"));
@@ -102,8 +107,6 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Looks at the current network and does what the settings say. `manual_actions` is the counter's
-/// value when the change was noticed: a manual connect or disconnect since then wins.
 pub async fn apply(app: &AppHandle, manual_actions: u64) {
     let state = app.state::<AppState>();
     let Some(network) = tokio::task::spawn_blocking(current).await.ok().flatten() else { return };
@@ -114,7 +117,6 @@ pub async fn apply(app: &AppHandle, manual_actions: u64) {
     let (settings, has_servers) = {
         let mut store = state.store.lock().unwrap();
         let mut settings = store.networks();
-        // Keep "last seen" fresh for a known network.
         if let Some(known) = settings.networks.iter_mut().find(|n| n.id == network.id) {
             known.last_seen = now_secs();
             let _ = store.set_networks(settings.clone());
@@ -163,14 +165,25 @@ fn ask(app: &AppHandle, network: CurrentNetwork) {
     });
 }
 
+#[cfg(windows)]
+fn question(name: &str) -> Option<String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO};
+    let wide = |text: &str| text.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let text = wide(&format!("New network: {name}.\n\nConnect the VPN whenever you are on it? You can change this in Settings, Networks."));
+    let title = wide("Kage");
+    // SAFETY: both strings are NUL-terminated and outlive the call; no owner window is needed.
+    let answer = unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) };
+    Some(if answer == IDYES { "Connect".into() } else { "Ignore".into() })
+}
+
 /// A small macOS dialog; `None` when it timed out or was closed.
+#[cfg(not(windows))]
 fn question(name: &str) -> Option<String> {
     let name: String = name.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
     let script = format!(
         "display dialog \"New network: {name}. Connect the VPN whenever you are on it? You can change this in Settings, Networks.\" with title \"Kage\" buttons {{\"Ignore\", \"Connect\"}} default button \"Connect\" giving up after {ASK_SECONDS}"
     );
     let text = run("/usr/bin/osascript", &["-e", &script])?;
-    // Output looks like: button returned:Connect, gave up:false
     let returned = text.split("button returned:").nth(1)?;
     let gave_up = returned.contains("gave up:true");
     (!gave_up).then(|| returned.split(',').next().unwrap_or("").trim().to_string())

@@ -1,6 +1,5 @@
 import { api, type RuleSetsStatus } from './api';
 
-/** What is downloaded for the lists in the saved routing settings, shared by the pages that show it. */
 class RuleLists {
 	status = $state<RuleSetsStatus | null>(null);
 

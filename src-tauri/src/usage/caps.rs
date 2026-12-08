@@ -1,9 +1,3 @@
-//! Data caps per app. Each capped app has its own running tally per period, counted from the
-//! connection poll by the app's bundle path, so the usage history (and clearing it) never changes
-//! a cap. The pure parts (periods, levels, tallies, rule edits) are separate from the parts that
-//! touch the app, so they can be tested alone. See
-//! `aidlc-docs/construction/u2-per-app-caps/functional-design/` for the rules.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -22,8 +16,6 @@ use crate::state::AppState;
 pub const MIN_LIMIT: u64 = 1024 * 1024;
 pub const MAX_LIMIT: u64 = 10 * 1024 * 1024 * 1024 * 1024;
 
-// ── Periods and levels ──────────────────────────────────────────────────────
-
 fn first_day(today: NaiveDate, period: CapPeriod) -> NaiveDate {
     match period {
         CapPeriod::Day => today,
@@ -32,8 +24,6 @@ fn first_day(today: NaiveDate, period: CapPeriod) -> NaiveDate {
     }
 }
 
-/// When the period containing `now` began: local midnight, on a Monday for weeks and on the 1st
-/// for months.
 pub fn period_start(now: DateTime<Local>, period: CapPeriod) -> i64 {
     midnight(first_day(now.date_naive(), period))
 }
@@ -65,8 +55,6 @@ pub fn level(used: u64, limit: u64) -> u8 {
         0
     }
 }
-
-// ── Tally ───────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,8 +144,6 @@ pub fn roll_over(tally: &mut Tally, period_start: i64) -> bool {
     true
 }
 
-/// Adds bytes to an app's tally and works out the alert and the offer. The alert level only goes
-/// up inside a period, so raising the limit never repeats an alert.
 pub fn accumulate(tally: &mut Tally, cap: &AppCap, period_start: i64, bytes: (u64, u64)) -> Change {
     let mut change = Change { rolled_over: roll_over(tally, period_start), ..Change::default() };
     tally.up = tally.up.saturating_add(bytes.0);
@@ -173,8 +159,6 @@ pub fn accumulate(tally: &mut Tally, cap: &AppCap, period_start: i64, bytes: (u6
     }
     change
 }
-
-// ── Validation and rule edits ───────────────────────────────────────────────
 
 pub fn app_name(path: &str) -> String {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path).trim_end_matches(".app").to_string()
@@ -200,8 +184,6 @@ pub fn has_cap_rule(rules: &[Rule], path: &str) -> bool {
     rules.iter().any(|r| is_cap_rule(r, path))
 }
 
-/// Puts the block for `path` at the top of the list, so it wins over the user's own rule for the
-/// same app, which stays underneath.
 pub fn apply_cap_rule(rules: &mut Vec<Rule>, path: &str) {
     rules.retain(|r| !is_cap_rule(r, path));
     rules.insert(0, Rule { id: format!("cap:{path}"), enabled: true, kind: RuleKind::App, value: path.to_string(), action: Action::Block, origin: RuleOrigin::Cap });
@@ -214,17 +196,12 @@ pub fn lift_cap_rule(rules: &mut Vec<Rule>, path: &str) -> bool {
     rules.len() != before
 }
 
-/// Saving the Routing page must not remove or create cap blocks, whatever its draft holds: the
-/// stored ones are kept (on top) and any in the incoming list are dropped.
 pub fn keep_cap_rules(stored: &[Rule], incoming: Vec<Rule>) -> Vec<Rule> {
     let mut rules: Vec<Rule> = stored.iter().filter(|r| r.origin == RuleOrigin::Cap).cloned().collect();
     rules.extend(incoming.into_iter().filter(|r| r.origin != RuleOrigin::Cap));
     rules
 }
 
-/// A per-app block only means something in Rules mode; the old mode becomes the default action.
-/// Returns how many saved rules and lists start applying with the switch: the other modes ignore
-/// them, so they may have been left there long ago.
 pub fn ensure_rules_mode(routing: &mut RoutingSettings) -> (usize, usize) {
     if routing.mode == RouteMode::Rule {
         return (0, 0);
@@ -234,8 +211,6 @@ pub fn ensure_rules_mode(routing: &mut RoutingSettings) -> (usize, usize) {
     (routing.rules.iter().filter(|r| r.enabled).count(), routing.rule_sets.iter().filter(|s| s.enabled).count())
 }
 
-/// The notice for rules and lists that a switch to Rules mode turned on, or `None` when there are none.
-/// The Apps page words it the same way (`nowActiveMessage` in `appRules.ts`).
 pub fn now_active_message(rules: usize, lists: usize) -> Option<String> {
     let part = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let what = match (rules, lists) {
@@ -246,8 +221,6 @@ pub fn now_active_message(rules: usize, lists: usize) -> Option<String> {
     };
     Some(format!("Per-app choices need Rules mode, so {what} from Routing now apply too. Check them under Routing."))
 }
-
-// ── Status for the UI ───────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -296,7 +269,6 @@ pub fn state_of(counting: bool, level: u8, offer: Offer, blocked: bool) -> CapSt
 
 pub fn status_of(cap: &AppCap, tally: Option<&Tally>, counting: bool, blocked: bool, installed: bool, now: DateTime<Local>) -> CapStatus {
     let start = period_start(now, cap.period);
-    // A tally from an earlier period counts as empty until the next tick rolls it over.
     let current = tally.filter(|t| t.period_start == start);
     let (up, down, offer) = current.map(|t| (t.up, t.down, t.offer)).unwrap_or((0, 0, Offer::None));
     let used = up.saturating_add(down);
@@ -338,8 +310,6 @@ fn period_word(period: CapPeriod) -> &'static str {
     }
 }
 
-// ── Working with the app ────────────────────────────────────────────────────
-
 fn recording(app: &AppHandle) -> bool {
     let settings = app.state::<AppState>().store.lock().unwrap().usage_settings();
     settings.record_apps && !settings.paused
@@ -379,8 +349,6 @@ fn lift_stored_block(app: &AppHandle, path: &str) -> Result<bool> {
     Ok(true)
 }
 
-/// Called every poll. `bytes` is what each capped app moved since the last one, by bundle path;
-/// when `counting` is false nothing is added and nothing alerts, but periods still roll over.
 pub fn tick(app: &AppHandle, bytes: &HashMap<String, (u64, u64)>, counting: bool) {
     let state = app.state::<AppState>();
     let caps = state.store.lock().unwrap().usage_settings().app_caps;
@@ -425,7 +393,6 @@ pub fn tick(app: &AppHandle, bytes: &HashMap<String, (u64, u64)>, counting: bool
         dirty |= change.any();
         let _ = tally;
     }
-    // A period ended: lift that app's block (one reconnect for all of them).
     let mut reconnect = false;
     let mut names = Vec::new();
     for path in lifted {
@@ -444,8 +411,6 @@ pub fn tick(app: &AppHandle, bytes: &HashMap<String, (u64, u64)>, counting: bool
     }
 }
 
-/// At app start and before each connect: ends the period of every cap whose period is over and
-/// lifts its block, without reconnecting (a connect is about to build the configuration).
 pub fn rollover_all(app: &AppHandle) {
     let state = app.state::<AppState>();
     let caps = state.store.lock().unwrap().usage_settings().app_caps;
@@ -481,8 +446,6 @@ fn load_status(app: &AppHandle) -> Vec<CapStatus> {
         .collect()
 }
 
-// ── Commands ────────────────────────────────────────────────────────────────
-
 #[tauri::command]
 pub fn caps_list(app: AppHandle) -> Vec<CapStatus> {
     load_status(&app)
@@ -509,7 +472,6 @@ pub async fn cap_set(app: AppHandle, cap: AppCap) -> Result<()> {
             if period_changed {
                 db.delete_tally(&cap.path)?;
             } else if let Some(mut tally) = db.tally(&cap.path)? {
-                // A higher limit can take a pending offer back; a lower one is picked up by the next tick.
                 if tally.period_start == start && tally.offer == Offer::Pending && level(tally.used(), cap.limit_bytes) < 100 {
                     tally.offer = Offer::None;
                     db.save_tally(&tally)?;
