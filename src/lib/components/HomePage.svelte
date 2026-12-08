@@ -669,12 +669,12 @@
 		transition: background-color 0.25s ease, border-color 0.25s ease;
 	}
 	.hero.connected {
-		background: color-mix(in srgb, var(--ok) 7%, var(--surface-strong));
-		border-color: color-mix(in srgb, var(--ok) 26%, var(--hairline));
+		background: var(--surface-strong);
+		border-color: var(--hairline);
 	}
 	.hero.down {
-		background: color-mix(in srgb, var(--danger) 7%, var(--surface-strong));
-		border-color: color-mix(in srgb, var(--danger) 28%, var(--hairline));
+		background: var(--surface-strong);
+		border-color: color-mix(in srgb, var(--danger) 35%, var(--hairline));
 	}
 	.hero-map {
 		position: absolute;

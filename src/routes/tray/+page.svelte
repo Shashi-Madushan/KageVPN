@@ -2,7 +2,7 @@
 	import { platform } from '$lib/platform.svelte';
 	import { onMount } from 'svelte';
 	import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
-	import { api } from '$lib/api';
+	import { api, type Sample } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { formatBytes, formatDuration, formatRate, latencyLabel, latencyTone, planSummary, profileFlag } from '$lib/format';
 	import Icon from '$lib/components/Icon.svelte';
@@ -13,10 +13,9 @@
 	import Sensitive from '$lib/components/Sensitive.svelte';
 	import Select from '$lib/components/Select.svelte';
 	import Segmented from '$lib/components/Segmented.svelte';
-	import Sparkline from '$lib/components/Sparkline.svelte';
 	import Skeleton from '$lib/components/Skeleton.svelte';
 
-	const WIDTH = 272;
+	const WIDTH = 280;
 	const modes = $derived(
 		[
 			{ value: 'tun' as const, label: 'Full System' },
@@ -64,7 +63,6 @@
 	});
 
 	const serverValue = $derived(app.auto.enabled ? 'auto' : (app.activeId ?? ''));
-	/** " · 42 ms" once a server has been timed, so the list shows which one is quick. */
 	function latencyNote(id: string): string {
 		const found = app.latency[id];
 		return found && 'ms' in found ? ` · ${found.ms} ms` : '';
@@ -91,12 +89,39 @@
 	const actionLabel = $derived(app.disconnecting ? 'Disconnecting…' : app.busy ? 'Cancel' : app.connected ? 'Disconnect' : 'Connect');
 	const actionTitle = $derived(app.disconnecting ? 'Disconnecting from VPN…' : app.busy ? 'Cancel connecting' : app.connected ? 'Disconnect from VPN' : 'Connect to VPN');
 	const elapsed = $derived(app.status.since ? formatDuration(Math.max(0, now - app.status.since)) : null);
-	/** What the active server's provider reports: data left and days left, when it reports either. */
 	const plan = $derived.by(() => {
 		const subId = app.auto.enabled ? null : app.activeProfile?.subscriptionId;
 		const info = app.subscriptions.find((s) => s.id === subId)?.userInfo;
 		return info ? planSummary(info, now) : null;
 	});
+
+	// ---- Smooth Traffic Curve (matching HomePage) ----
+	const CW = 240;
+	const CH = 54;
+	function buildCurve(samples: Sample[], pick: (s: Sample) => number, peak: number): { line: string; area: string } {
+		if (samples.length < 2) return { line: `M 0 ${CH - 3} L ${CW} ${CH - 3}`, area: '' };
+		const usableH = CH - 10;
+		const pts = samples.map((s, i) => ({
+			x: (i / (samples.length - 1)) * CW,
+			y: CH - 3 - (pick(s) / peak) * usableH
+		}));
+		let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+		for (let i = 0; i < pts.length - 1; i++) {
+			const p0 = pts[Math.max(0, i - 1)];
+			const p1 = pts[i];
+			const p2 = pts[i + 1];
+			const p3 = pts[Math.min(pts.length - 1, i + 2)];
+			const cp1x = p1.x + (p2.x - p0.x) / 6;
+			const cp1y = Math.min(CH - 3, Math.max(4, p1.y + (p2.y - p0.y) / 6));
+			const cp2x = p2.x - (p3.x - p1.x) / 6;
+			const cp2y = Math.min(CH - 3, Math.max(4, p2.y - (p3.y - p1.y) / 6));
+			d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+		}
+		return { line: d, area: `${d} L ${CW} ${CH} L 0 ${CH} Z` };
+	}
+	const chartPeak = $derived(Math.max(1024, ...app.history.map((s) => Math.max(s.down, s.up))));
+	const downCurve = $derived(buildCurve(app.history, (s) => s.down, chartPeak));
+	const upCurve = $derived(buildCurve(app.history, (s) => s.up, chartPeak));
 </script>
 
 <div class="popover" bind:this={popover}>
@@ -109,14 +134,34 @@
 
 	{#if !app.loaded}
 		<div class="skeleton" aria-hidden="true">
-			<Skeleton height="108px" radius="12px" />
+			<Skeleton height="114px" radius="12px" />
 			<Skeleton height="36px" radius="10px" />
 			<Skeleton height="36px" radius="12px" />
-			<Skeleton height="132px" radius="12px" />
+			<Skeleton height="128px" radius="12px" />
 			<Skeleton height="34px" radius="10px" />
 		</div>
 	{:else}
+		<!-- Hero Card matching HomePage (clean neutral surface + dotted world map) -->
 		<section class="card hero {tone}" aria-label="VPN status">
+			<svg class="hero-map" viewBox="0 0 260 120" fill="none" aria-hidden="true">
+				<defs>
+					<pattern id="tray-world-dots" width="7" height="7" patternUnits="userSpaceOnUse">
+						<circle cx="1.8" cy="1.8" r="1.15" fill="currentColor" />
+					</pattern>
+					<mask id="tray-world-mask">
+						<g fill="white">
+							<path d="M116 14 C138 6, 174 8, 198 22 C216 32, 232 34, 244 48 C252 60, 242 78, 224 80 C206 82, 190 70, 174 72 C158 74, 148 92, 136 92 C124 92, 118 72, 114 54 C110 38, 108 20, 116 14 Z" />
+							<path d="M206 88 C222 84, 242 90, 246 102 C248 112, 234 118, 218 116 C206 114, 198 104, 200 94 Z" />
+						</g>
+					</mask>
+				</defs>
+				<rect x="104" y="6" width="152" height="112" fill="url(#tray-world-dots)" mask="url(#tray-world-mask)" class="map-dots" />
+				<path class="map-arc" d="M 134 56 Q 180 14 226 48" stroke-width="1.3" stroke-dasharray="3 3.5" />
+				<circle class="map-node-halo" cx="226" cy="48" r="9" />
+				<circle class="map-node" cx="226" cy="48" r="3" />
+				<circle class="map-origin" cx="134" cy="56" r="2.2" />
+			</svg>
+
 			<div class="hero-top">
 				<div class="mascot-wrap {tone}" aria-hidden="true">
 					<Mascot {mood} size={52} />
@@ -133,7 +178,7 @@
 							disabled={pinging || !app.activeProfile}
 							title={app.connected ? 'Check that traffic flows through the tunnel' : 'Check that the server answers'}
 						>
-							<Icon name="bolt" size={12} /><span class="tabular">{check ? (pinging ? 'Pinging…' : latencyLabel(check)) : 'Test latency'}</span>
+							<Icon name="bolt" size={11} /><span class="tabular">{check ? (pinging ? 'Pinging…' : latencyLabel(check)) : 'Test latency'}</span>
 						</button>
 					{/if}
 				</div>
@@ -190,9 +235,9 @@
 				</span>
 			</section>
 
-			<section class="card usage" aria-label="Data usage">
+			<section class="card usage" aria-label="Live traffic">
 				<div class="head">
-					<h2 class="title">Data usage</h2>
+					<h2 class="title">Live traffic</h2>
 					<span class="today tabular" title="Total used today">Today: {#if usage.todayLoading}…{:else}{usage.today ? formatBytes(usage.today.up + usage.today.down) : '—'}{/if}</span>
 				</div>
 				<div class="speeds">
@@ -201,7 +246,16 @@
 				</div>
 				{#if plan}<p class="plan" class:low={plan.low} title="What your provider reports for this server's subscription">{plan.text}</p>{/if}
 				<div class="graph">
-					<Sparkline samples={app.history} height={52} fill />
+					<svg viewBox="0 0 {CW} {CH}" preserveAspectRatio="none" aria-hidden="true">
+						<line x1="0" y1="27" x2={CW} y2="27" class="grid-line" />
+						{#if app.connected && app.history.length > 1}
+							<path d={downCurve.area} class="area-down" />
+							<path d={upCurve.line} class="line-up" />
+							<path d={downCurve.line} class="line-down" />
+						{:else}
+							<line x1="0" y1={CH - 3} x2={CW} y2={CH - 3} class="baseline" />
+						{/if}
+					</svg>
 				</div>
 			</section>
 
@@ -232,18 +286,18 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 8px 10px 4px;
-		background: color-mix(in srgb, var(--surface-strong) 92%, transparent);
+		padding: 9px 10px 6px;
+		background: var(--sidebar-tint), color-mix(in srgb, var(--dialog-bg) 94%, transparent);
 		backdrop-filter: blur(24px);
 		-webkit-backdrop-filter: blur(24px);
 		border: 1px solid var(--hairline);
-		border-radius: 12px;
+		border-radius: 13px;
 		overflow: hidden;
 		box-sizing: border-box;
 	}
 	:global(:root[data-os='windows']) .popover {
 		border-radius: 0;
-		background: var(--surface-strong);
+		background: var(--win-bg);
 		backdrop-filter: none;
 		-webkit-backdrop-filter: none;
 	}
@@ -280,10 +334,6 @@
 		background: var(--hairline);
 		color: var(--fg);
 	}
-	.icon-btn:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 1px;
-	}
 	.popover > :global(*) {
 		flex-shrink: 0;
 	}
@@ -291,28 +341,74 @@
 		display: grid;
 		gap: 8px;
 	}
+
+	/* ---- Hero Card (clean neutral surface + dotted world map, NO green wash) ---- */
 	.hero {
 		--tone: var(--fg-muted);
+		position: relative;
+		overflow: hidden;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
-		padding: 10px;
-		transition: background 0.2s, border-color 0.2s;
+		gap: 9px;
+		padding: 12px 11px 11px;
+		background: var(--surface-strong);
+		border: 1px solid var(--hairline);
+		transition: border-color 0.2s;
 	}
 	.hero.ok {
 		--tone: var(--ok);
-		background: color-mix(in srgb, var(--ok) 8%, var(--surface));
-		border-color: color-mix(in srgb, var(--ok) 28%, var(--hairline));
 	}
 	.hero.checking {
 		--tone: var(--warn);
-		background: color-mix(in srgb, var(--warn) 8%, var(--surface));
-		border-color: color-mix(in srgb, var(--warn) 28%, var(--hairline));
 	}
 	.hero.down {
 		--tone: var(--danger);
-		background: color-mix(in srgb, var(--danger) 8%, var(--surface));
-		border-color: color-mix(in srgb, var(--danger) 28%, var(--hairline));
+		border-color: color-mix(in srgb, var(--danger) 35%, var(--hairline));
+	}
+	.hero-map {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		color: color-mix(in srgb, var(--accent) 45%, var(--fg-muted));
+		pointer-events: none;
+		z-index: 0;
+	}
+	.hero-map .map-dots {
+		opacity: 0.4;
+	}
+	.hero-map .map-arc {
+		stroke: var(--accent);
+		stroke-opacity: 0.55;
+	}
+	.hero-map .map-node {
+		fill: var(--accent);
+	}
+	.hero-map .map-node-halo {
+		fill: color-mix(in srgb, var(--accent) 22%, transparent);
+	}
+	.hero-map .map-origin {
+		fill: var(--fg-muted);
+		opacity: 0.6;
+	}
+	.hero.ok .hero-map {
+		color: color-mix(in srgb, var(--ok) 42%, var(--fg-muted));
+	}
+	.hero.ok .hero-map .map-arc {
+		stroke: var(--ok);
+		stroke-opacity: 0.7;
+	}
+	.hero.ok .hero-map .map-node {
+		fill: var(--ok);
+	}
+	.hero.ok .hero-map .map-node-halo {
+		fill: color-mix(in srgb, var(--ok) 26%, transparent);
+	}
+	.hero-top,
+	.sub,
+	.power-btn {
+		position: relative;
+		z-index: 1;
 	}
 	.hero-top {
 		display: flex;
@@ -368,9 +464,9 @@
 	}
 	.status-title {
 		margin: 0;
-		font-size: 13.5px;
+		font-size: 14px;
 		font-weight: 700;
-		letter-spacing: -0.01em;
+		letter-spacing: -0.015em;
 		color: var(--fg);
 		white-space: nowrap;
 		overflow: hidden;
@@ -401,14 +497,14 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		min-height: 22px;
+		min-height: 21px;
 		padding: 0 8px;
-		border: 1px solid color-mix(in srgb, var(--c) 32%, transparent);
+		border: 1px solid color-mix(in srgb, var(--c) 30%, var(--hairline));
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--c) 10%, transparent);
+		background: var(--surface);
 		color: var(--c);
 		font-size: 11px;
-		font-weight: 700;
+		font-weight: 600;
 		transition: background 0.14s, border-color 0.14s;
 	}
 	.ping.ok {
@@ -421,7 +517,7 @@
 		--c: var(--danger);
 	}
 	.ping:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--c) 18%, transparent);
+		border-color: var(--c);
 	}
 	.power-btn {
 		display: flex;
@@ -429,13 +525,13 @@
 		justify-content: center;
 		gap: 7px;
 		width: 100%;
-		height: 36px;
+		height: 35px;
 		padding: 0 12px;
 		border: 1px solid transparent;
 		border-radius: 9px;
 		background: var(--accent);
 		color: #fff;
-		font-size: 13px;
+		font-size: 12.5px;
 		font-weight: 600;
 		letter-spacing: -0.01em;
 		transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
@@ -447,33 +543,25 @@
 		transform: scale(0.985);
 	}
 	.power-btn.connected {
-		background: var(--surface-strong);
-		border-color: color-mix(in srgb, var(--ok) 32%, var(--hairline));
+		background: var(--surface);
+		border-color: var(--hairline);
 		color: var(--fg);
 	}
 	.power-btn.connected:hover:not(:disabled) {
 		filter: none;
-		background: color-mix(in srgb, var(--danger) 12%, var(--surface-strong));
+		background: color-mix(in srgb, var(--danger) 12%, var(--surface));
 		border-color: color-mix(in srgb, var(--danger) 40%, transparent);
 		color: var(--danger);
 	}
 	.power-btn.checking {
-		background: color-mix(in srgb, var(--warn) 16%, var(--surface-strong));
+		background: color-mix(in srgb, var(--warn) 14%, var(--surface));
 		border-color: color-mix(in srgb, var(--warn) 38%, transparent);
 		color: var(--warn);
 	}
-	.power-btn.checking:hover:not(:disabled) {
-		filter: none;
-		background: color-mix(in srgb, var(--warn) 24%, var(--surface-strong));
-	}
 	.power-btn.down {
-		background: color-mix(in srgb, var(--danger) 14%, var(--surface-strong));
+		background: color-mix(in srgb, var(--danger) 14%, var(--surface));
 		border-color: color-mix(in srgb, var(--danger) 38%, transparent);
 		color: var(--danger);
-	}
-	.power-btn.down:hover:not(:disabled) {
-		filter: none;
-		background: color-mix(in srgb, var(--danger) 22%, var(--surface-strong));
 	}
 	.power-icon {
 		flex: none;
@@ -497,13 +585,14 @@
 			transform: scale(0.88);
 		}
 	}
+
 	.pick {
 		display: flex;
 	}
 	.card {
 		border: 1px solid var(--hairline);
 		border-radius: 12px;
-		background: var(--surface);
+		background: var(--surface-strong);
 	}
 	.info {
 		display: grid;
@@ -539,11 +628,13 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+
+	/* ---- Live Traffic Card ---- */
 	.usage {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		padding: 8px 10px;
+		padding: 10px 11px;
 	}
 	.head {
 		display: flex;
@@ -553,11 +644,9 @@
 	}
 	.title {
 		margin: 0;
-		font-size: 10px;
-		font-weight: 700;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		color: var(--fg);
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--fg-muted);
 	}
 	.speeds {
 		display: grid;
@@ -566,21 +655,22 @@
 		white-space: nowrap;
 	}
 	.rate {
-		font-size: 13px;
+		font-size: 14px;
 		font-weight: 700;
+		letter-spacing: -0.015em;
 	}
 	.today {
 		flex: none;
 		padding: 2px 8px;
 		border-radius: 999px;
-		background: var(--accent);
-		color: #fff;
+		background: var(--surface);
+		border: 1px solid var(--hairline);
+		color: var(--fg);
 		font-size: 11px;
-		font-weight: 700;
+		font-weight: 600;
 	}
 	.plan {
 		margin: 0;
-		text-align: center;
 		font-size: 11px;
 		color: var(--fg-muted);
 		white-space: nowrap;
@@ -595,19 +685,55 @@
 		color: var(--down);
 	}
 	.up {
-		color: var(--up);
+		color: var(--fg);
 	}
 	.graph {
 		position: relative;
 		width: 100%;
-		height: 52px;
+		height: 54px;
+		border-radius: 8px;
+		border: 1px solid var(--hairline);
+		background: var(--surface);
+		overflow: hidden;
 	}
-	.graph :global(svg) {
+	.graph svg {
 		position: absolute;
 		inset: 0;
 		width: 100%;
 		height: 100%;
+		display: block;
 	}
+	.grid-line {
+		stroke: var(--hairline);
+		stroke-width: 1;
+		opacity: 0.6;
+		vector-effect: non-scaling-stroke;
+	}
+	.area-down {
+		fill: color-mix(in srgb, var(--down) 14%, transparent);
+	}
+	.line-down {
+		fill: none;
+		stroke: var(--down);
+		stroke-width: 1.7;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		vector-effect: non-scaling-stroke;
+	}
+	.line-up {
+		fill: none;
+		stroke: var(--up);
+		stroke-width: 1.2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		vector-effect: non-scaling-stroke;
+	}
+	.baseline {
+		stroke: var(--hairline);
+		stroke-width: 1;
+		vector-effect: non-scaling-stroke;
+	}
+
 	.mode {
 		font-size: 12px;
 	}
@@ -624,7 +750,7 @@
 		display: flex;
 		justify-content: space-between;
 		border-top: 1px solid var(--hairline);
-		padding-top: 4px;
+		padding-top: 5px;
 	}
 	.foot-btn {
 		min-height: 24px;
@@ -634,6 +760,7 @@
 		border-radius: 6px;
 		color: var(--accent);
 		font-size: 12px;
+		font-weight: 500;
 	}
 	.foot-btn:hover {
 		background: var(--hairline);
