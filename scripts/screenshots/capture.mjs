@@ -165,7 +165,20 @@ try {
 			await page.getByText('Keep app and website history').scrollIntoViewIfNeeded();
 		}
 	});
-	await shot('menu-bar-popover.png', { path: '/tray', framed: false, size: [320, 550] });
+	await shot('menu-bar-popover.png', { path: '/tray', framed: false, size: [280, 600], selector: '.popover' });
+	// The title bar's downloads list, with one download running and one finished.
+	await shot('downloads.png', {
+		size: [1280, 740],
+		act: async (page) => {
+			await page.evaluate(() => {
+				const engine = { id: 'engine', kind: 'engine', title: 'sing-box', version: '1.12.9' };
+				window.__demoEmit('download-progress', { ...engine, stage: 'download', received: 24500000, total: 24500000 });
+				window.__demoEmit('download-finished', { id: 'engine', error: null });
+				window.__demoEmit('download-progress', { id: 'app', kind: 'app', title: 'Kage', version: '0.4.1', stage: 'download', received: 6400000, total: 10000000 });
+			});
+			await page.getByRole('button', { name: /^Downloads/ }).click();
+		}
+	});
 	// First launch with no servers: the welcome tour opens by itself.
 	await shot('welcome.png', { connected: false, withServers: false, tourSeen: false, size: [1280, 860] });
 	// The setup guide's per-app step: Settings, Run setup again, then Next until it shows.

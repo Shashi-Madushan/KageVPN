@@ -208,6 +208,63 @@ pub fn set_app_update_policy(state: State<AppState>, policy: UpdatePolicy) -> Re
     store.set_app_update(settings)
 }
 
+#[cfg(target_os = "macos")]
+fn app_bundle_path() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    // Inside a macOS bundle: <Name>.app/Contents/MacOS/<binary>
+    let macos_dir = exe.parent()?;
+    let contents_dir = macos_dir.parent()?;
+    let bundle = contents_dir.parent()?;
+    (macos_dir.file_name()? == "MacOS"
+        && contents_dir.file_name()? == "Contents"
+        && bundle.extension().and_then(|e| e.to_str()) == Some("app"))
+    .then(|| bundle.to_path_buf())
+}
+
+fn relaunch_after_exit(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(bundle) = app_bundle_path() {
+            let spawned = std::process::Command::new("/bin/sh")
+                .args(["-c", "sleep 0.6; open -n \"$1\"", "_"])
+                .arg(&bundle)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            if spawned.is_ok() {
+                app.exit(0);
+                return;
+            }
+        }
+        app.restart();
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Ok(exe) = std::env::current_exe() {
+            let script = format!("timeout /t 1 /nobreak > nul && start \"\" \"{}\"", exe.display());
+            let spawned = std::process::Command::new("cmd")
+                .args(["/C", &script])
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            if spawned.is_ok() {
+                app.exit(0);
+                return;
+            }
+        }
+        app.restart();
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        app.restart();
+    }
+}
+
 #[tauri::command]
 pub fn app_restart(app: AppHandle, state: State<AppState>, force: bool) -> Result<()> {
     if !force && state.status.lock().unwrap().state != Conn::Disconnected {
@@ -215,7 +272,7 @@ pub fn app_restart(app: AppHandle, state: State<AppState>, force: bool) -> Resul
     }
     tauri::async_runtime::spawn(async move {
         let _ = crate::session::disconnect(&app).await;
-        app.restart();
+        relaunch_after_exit(&app);
     });
     Ok(())
 }
